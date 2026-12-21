@@ -1,0 +1,23 @@
+# Local environment files and secrets
+.env
+.env.*
+
+# Node / Vite
+node_modules/
+dist/
+
+# Python virtual environments
+.venv/
+venv/
+env/
+ENV/
+virtualenv/
+
+# Python caches and bytecode
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local editor and operating system files
+.DS_Store
+Thumbs.db

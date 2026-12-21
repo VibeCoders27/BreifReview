@@ -1,0 +1,217 @@
+{
+  "brief": {
+    "originalRequest": "Build a simple one-page website for my bakery ASAP. Add separate pages for the menu and contact. I will send the photos.",
+    "replies": [],
+    "points": [
+      {
+        "id": "p1",
+        "category": "deliverable",
+        "title": "Website",
+        "value": "A website for the client's bakery",
+        "status": "confirmed",
+        "quote": "website for my bakery",
+        "quoteStart": 24,
+        "quoteEnd": 45,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p2",
+        "category": "constraint",
+        "title": "One-page layout",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "one-page",
+        "quoteStart": 15,
+        "quoteEnd": 23,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p3",
+        "category": "constraint",
+        "title": "Separate-page layout",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "Add separate pages for the menu and contact",
+        "quoteStart": 52,
+        "quoteEnd": 95,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p4",
+        "category": "feature",
+        "title": "Menu",
+        "value": "Include a menu",
+        "status": "confirmed",
+        "quote": "menu",
+        "quoteStart": 79,
+        "quoteEnd": 83,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p5",
+        "category": "feature",
+        "title": "Contact",
+        "value": "Include contact information",
+        "status": "confirmed",
+        "quote": "contact",
+        "quoteStart": 88,
+        "quoteEnd": 95,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p6",
+        "category": "constraint",
+        "title": "Design simplicity",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "simple",
+        "quoteStart": 8,
+        "quoteEnd": 14,
+        "isVagueTerm": true,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p7",
+        "category": "date",
+        "title": "Deadline",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "ASAP",
+        "quoteStart": 46,
+        "quoteEnd": 50,
+        "isVagueTerm": true,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p8",
+        "category": "responsibility",
+        "title": "Photos",
+        "value": "The client will provide photos",
+        "status": "confirmed",
+        "quote": "I will send the photos",
+        "quoteStart": 97,
+        "quoteEnd": 119,
+        "isVagueTerm": false,
+        "quoteSource": "request",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p9",
+        "category": "budget",
+        "title": "Project budget",
+        "value": "To be confirmed",
+        "status": "missing",
+        "quote": null,
+        "quoteStart": null,
+        "quoteEnd": null,
+        "isVagueTerm": false,
+        "quoteSource": null,
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p10",
+        "category": "approval",
+        "title": "Final approval",
+        "value": "To be confirmed",
+        "status": "missing",
+        "quote": null,
+        "quoteStart": null,
+        "quoteEnd": null,
+        "isVagueTerm": false,
+        "quoteSource": null,
+        "replyIndex": null,
+        "editedByUser": false
+      }
+    ],
+    "checklist": [
+      {
+        "id": "c1",
+        "text": "Build a website for the bakery.",
+        "pointId": "p1"
+      },
+      {
+        "id": "c2",
+        "text": "Include a menu.",
+        "pointId": "p4"
+      },
+      {
+        "id": "c3",
+        "text": "Include contact information.",
+        "pointId": "p5"
+      },
+      {
+        "id": "c4",
+        "text": "Client to send photos.",
+        "pointId": "p8"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q1",
+        "text": "Should the menu and contact be sections of one page or separate pages?",
+        "pointId": "p2",
+        "priority": 1
+      },
+      {
+        "id": "q3",
+        "text": "What is the latest acceptable launch date?",
+        "pointId": "p7",
+        "priority": 2
+      },
+      {
+        "id": "q4",
+        "text": "What is your budget for the website?",
+        "pointId": "p9",
+        "priority": 2
+      },
+      {
+        "id": "q5",
+        "text": "What does a simple website mean to you in terms of design and content?",
+        "pointId": "p6",
+        "priority": 3
+      },
+      {
+        "id": "q6",
+        "text": "Who will give final approval before the website is launched?",
+        "pointId": "p10",
+        "priority": 3
+      }
+    ],
+    "contradictions": [
+      {
+        "id": "x1",
+        "explanation": "The request specifies a one-page website and also asks for separate menu and contact pages. The intended page structure is unclear.",
+        "quotes": [
+          "one-page",
+          "Add separate pages for the menu and contact"
+        ],
+        "pointIds": [
+          "p2",
+          "p3"
+        ],
+        "question": "Should the website have one page with menu and contact sections, or should it have separate menu and contact pages?"
+      }
+    ]
+  }
+}
