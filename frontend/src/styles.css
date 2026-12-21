@@ -194,7 +194,7 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
   white-space: nowrap;
 }
 .reply-section {
-  margin-bottom: 29px;
+  margin-top: 29px;
   background: var(--paper);
   border: 1px solid var(--line);
   border-top: 3px solid var(--green);
@@ -562,7 +562,7 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
   .results h1 { font-size: clamp(38px, 8.5vw, 52px); }
   .results-heading p { font-size: 15px; }
   .total-points { display: none; }
-  .reply-section { margin-bottom: 22px; padding: 15px; }
+  .reply-section { margin-top: 22px; padding: 15px; }
   .reply-heading { flex-wrap: wrap; }
   .reply-actions .primary-button { flex: 1 1 auto; }
   .results-grid { grid-template-columns: minmax(0, 1fr); gap: 23px; }

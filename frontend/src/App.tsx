@@ -212,8 +212,6 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         {view === 'brief' && <span className="total-points">{brief.points.length} points</span>}
       </div>
 
-      {replyPanel}
-
       <div hidden={view !== 'brief'}>
       {brief.contradictions.length > 0 && (
         <a className="action-plan-link" href="#action-plan"
@@ -286,6 +284,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         onSave={() => saveEdit('question')} onCancel={() => onDraftChange('question', null)}
         onRemoveQuestion={id => onQuestionChange(id, null)} />
       </div>
+      {replyPanel}
     </main>
     </>
   );

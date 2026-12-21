@@ -7,10 +7,14 @@ interface QuestionPreference {
   review: boolean;
 }
 
+interface PreviousChecklistItem extends ChecklistItem {
+  pointValueAtCheck: string | null;
+}
+
 export interface ActionState {
   checkedIds: string[];
   checklistReviewIds: string[];
-  previousItems: ChecklistItem[];
+  previousItems: PreviousChecklistItem[];
   questionReviewIds: string[];
   questionPreferences: QuestionPreference[];
 }
@@ -50,21 +54,49 @@ export function rememberQuestion(state: ActionState, question: Question, text: s
 export function reconcileActionPlan(before: Brief, after: Brief, state: ActionState) {
   const checkedIds: string[] = [];
   const checklistReviewIds: string[] = [];
+  const matchedOldIds = new Set<string>();
   const previousItems = state.previousItems.filter(item => !after.checklist.some(next => sameChecklistItem(item, next)));
 
   for (const item of after.checklist) {
-    const old = before.checklist.find(previous => sameChecklistItem(previous, item));
-    const archived = state.previousItems.some(previous => sameChecklistItem(previous, item));
     const oldForPoint = before.checklist.filter(previous => previous.pointId === item.pointId);
-    if ((old && state.checkedIds.includes(old.id)) || archived) checkedIds.push(item.id);
+    const newForPoint = after.checklist.filter(next => next.pointId === item.pointId);
+    const exactMatches = oldForPoint.filter(previous => sameChecklistItem(previous, item));
+    const uniqueWording = newForPoint.filter(next => sameChecklistItem(next, item)).length === 1;
+
+    // Checklist IDs may be reassigned. A point-level match is safe when each
+    // version has only one item for that point; multiple items need unique wording.
+    const old = uniqueWording && exactMatches.length === 1
+      ? exactMatches[0]
+      : oldForPoint.length === 1 && newForPoint.length === 1
+        ? oldForPoint[0]
+        : undefined;
+
+    const oldPoint = before.points.find(point => point.id === item.pointId);
+    const newPoint = after.points.find(point => point.id === item.pointId);
+    const valueUnchanged = !!oldPoint && !!newPoint && oldPoint.value === newPoint.value;
+    const archived = state.previousItems.find(previous => sameChecklistItem(previous, item));
+
+    if (old) {
+      matchedOldIds.add(old.id);
+      if (valueUnchanged && state.checkedIds.includes(old.id)) checkedIds.push(item.id);
+    } else if (archived && uniqueWording && newPoint && archived.pointValueAtCheck === newPoint.value) {
+      checkedIds.push(item.id);
+    }
+
     if (archived || (old && state.checklistReviewIds.includes(old.id)) ||
+        (oldPoint && !valueUnchanged) ||
         (oldForPoint.length > 0 && (!old || pointChanged(before, after, item.pointId)))) {
       checklistReviewIds.push(item.id);
     }
   }
   for (const item of before.checklist) {
-    if (state.checkedIds.includes(item.id) && !after.checklist.some(next => sameChecklistItem(item, next)) &&
-        !previousItems.some(previous => sameChecklistItem(previous, item))) previousItems.push(item);
+    if (state.checkedIds.includes(item.id) && !matchedOldIds.has(item.id) &&
+        !previousItems.some(previous => sameChecklistItem(previous, item))) {
+      previousItems.push({
+        ...item,
+        pointValueAtCheck: before.points.find(point => point.id === item.pointId)?.value ?? null,
+      });
+    }
   }
 
   // The server refreshes question IDs and wording. Match within the same stable point.
