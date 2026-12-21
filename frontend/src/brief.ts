@@ -47,7 +47,50 @@ export async function analyzeRequest(request: string): Promise<AnalysisResult> {
     throw new Error('Enter a request between 1 and 5,000 characters.');
   }
 
-  return { brief: sample.brief as Brief, isSample: true };
+  return { brief: structuredClone(sample.brief as Brief), isSample: true };
+}
+
+export function pointValue(point: Point): string {
+  return point.editedByUser || point.status === 'confirmed' ? point.value : 'To be confirmed';
+}
+
+export function needsReview(brief: Brief, pointId: string): boolean {
+  return brief.points.some((point) => point.id === pointId && point.editedByUser);
+}
+
+export function orderedQuestions(brief: Brief) {
+  return [...brief.questions].sort((a, b) => a.priority - b.priority);
+}
+
+export function briefText(result: AnalysisResult): string {
+  const groups = [
+    { label: 'Confirmed', points: result.brief.points.filter(p => !p.editedByUser && p.status === 'confirmed') },
+    { label: 'Unclear', points: result.brief.points.filter(p => !p.editedByUser && p.status === 'unclear') },
+    { label: 'Missing', points: result.brief.points.filter(p => !p.editedByUser && p.status === 'missing') },
+    { label: 'Edited by you', points: result.brief.points.filter(p => p.editedByUser) },
+  ];
+  return [
+    result.isSample ? 'Project brief — Sample data' : 'Project brief',
+    ...groups.filter(group => group.points.length).map(group =>
+      [group.label, ...group.points.map(point =>
+        `- ${point.title}: ${pointValue(point)}${point.editedByUser ? ' (Edited by you)' : ''}`)].join('\n')),
+  ].join('\n\n');
+}
+
+export function checklistText(result: AnalysisResult, checkedIds: string[]): string {
+  return [
+    result.isSample ? 'Deliverables checklist — Sample data' : 'Deliverables checklist',
+    ...result.brief.checklist.map(item =>
+      `[${checkedIds.includes(item.id) ? 'x' : ' '}] ${item.text}${needsReview(result.brief, item.pointId) ? ' (Please review)' : ''}`),
+  ].join('\n');
+}
+
+export function questionsText(result: AnalysisResult): string {
+  return [
+    result.isSample ? 'Client questions — Sample data' : 'Client questions',
+    ...orderedQuestions(result.brief).map(question =>
+      `Priority ${question.priority}: ${question.text}${needsReview(result.brief, question.pointId) ? ' (Please review)' : ''}`),
+  ].join('\n');
 }
 
 export function requestQuoteRange(originalRequest: string, point: Point | undefined) {
