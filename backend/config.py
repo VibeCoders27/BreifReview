@@ -12,8 +12,24 @@ load_dotenv(BACKEND_DIR / ".env", override=False)
 
 MODEL_NAME = "openai/gpt-oss-120b"
 MAX_TEXT_LENGTH = 5000
-DEFAULT_FRONTEND_ORIGIN = "http://localhost:5173"
+DEFAULT_DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+PRODUCTION_ENV_NAMES = frozenset({"production", "prod"})
 GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "60"))
+
+
+def get_app_env() -> str:
+    """Return the normalized runtime environment name (default: development)."""
+    return os.getenv("APP_ENV", os.getenv("ENVIRONMENT", "development")).strip().lower() or "development"
+
+
+def is_production() -> bool:
+    """Return True when running in a production environment."""
+    return get_app_env() in PRODUCTION_ENV_NAMES
+
+
+def get_log_level() -> str:
+    """Return the configured logging level."""
+    return os.getenv("LOG_LEVEL", "INFO").strip().upper() or "INFO"
 
 
 def get_groq_api_key() -> str:
@@ -22,13 +38,44 @@ def get_groq_api_key() -> str:
 
 
 def get_allowed_origins() -> list[str]:
-    """Return allowed CORS origins, including http://localhost:5173 and any configured origin."""
-    raw = os.getenv("FRONTEND_ORIGIN", DEFAULT_FRONTEND_ORIGIN)
+    """Return allowed CORS origins without wildcards.
+
+    In development, localhost Vite origins are included automatically.
+    In production, only explicitly configured non-wildcard FRONTEND_ORIGIN values are allowed.
+    """
+    raw = os.getenv("FRONTEND_ORIGIN", "")
     origins: list[str] = []
     for item in raw.split(","):
         cleaned = item.strip().rstrip("/")
-        if cleaned and cleaned not in origins:
+        if cleaned and cleaned != "*" and cleaned not in origins:
             origins.append(cleaned)
-    if DEFAULT_FRONTEND_ORIGIN not in origins:
-        origins.append(DEFAULT_FRONTEND_ORIGIN)
+
+    if not is_production():
+        for dev_origin in DEFAULT_DEV_ORIGINS:
+            if dev_origin not in origins:
+                origins.append(dev_origin)
+
     return origins
+
+
+def is_rate_limit_enabled() -> bool:
+    """Return whether application-level API rate limiting is enabled."""
+    return os.getenv("RATE_LIMIT_ENABLED", "true").strip().lower() not in ("0", "false", "no", "off")
+
+
+def get_rate_limit_requests() -> int:
+    """Return maximum allowed API requests per IP per rate-limit window."""
+    raw = os.getenv("RATE_LIMIT_REQUESTS", "30").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 30
+
+
+def get_rate_limit_window_seconds() -> int:
+    """Return the sliding rate-limit window duration in seconds."""
+    raw = os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60").strip()
+    try:
+        return max(1, int(raw))
+    except ValueError:
+        return 60

@@ -20,7 +20,7 @@ Category = Literal[
 
 PointStatus = Literal["confirmed", "unclear", "missing"]
 QuoteSource = Literal["request", "reply"]
-ErrorCode = Literal["INVALID_INPUT", "TEXT_TOO_LONG", "ANALYSIS_FAILED"]
+ErrorCode = Literal["INVALID_INPUT", "TEXT_TOO_LONG", "RATE_LIMITED", "ANALYSIS_FAILED"]
 
 
 class AnalyzeRequest(BaseModel):
@@ -110,6 +110,12 @@ class UpdateResponse(BaseModel):
 
     brief: Brief
     changes: list[Change] = Field(default_factory=list)
+
+
+class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["ok"]
 
 
 class ErrorDetail(BaseModel):
