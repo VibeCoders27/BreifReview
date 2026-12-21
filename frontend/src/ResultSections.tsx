@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { checklistText, needsReview, orderedQuestions, questionsText } from './brief';
-import type { AnalysisResult } from './brief';
+import { checklistText, needsReview, orderedQuestions, questionsText, REQUEST_LIMIT } from './brief';
+import type { AnalysisResult, Change } from './brief';
+import type { ActionState } from './actionState';
 
 export type PendingEdit = { kind: 'point' | 'question'; id: string; value: string };
 
@@ -78,10 +79,11 @@ export function ReviewLabel() {
   return <span className="review-label">Please review</span>;
 }
 
-export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onEditChange,
+export function ResultSections({ result, actionState, busy, onToggle, edit, onEdit, onEditChange,
   onSave, onCancel, onRemoveQuestion }: {
   result: AnalysisResult;
-  checkedIds: string[];
+  actionState: ActionState;
+  busy: boolean;
   onToggle: (id: string) => void;
   edit: PendingEdit | null;
   onEdit: (edit: PendingEdit) => void;
@@ -91,6 +93,7 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
   onRemoveQuestion: (id: string) => void;
 }) {
   const { brief } = result;
+  const { checkedIds, checklistReviewIds, previousItems, questionReviewIds } = actionState;
   const questions = orderedQuestions(brief);
   return (
     <div className="supplementary-grid">
@@ -100,16 +103,16 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
             <h2 id="checklist-title">Deliverables checklist</h2>
             <p>{checkedIds.length} of {brief.checklist.length} ticked</p>
           </div>
-          <CopyButton label="Copy checklist" text={checklistText(result, checkedIds)} />
+          <CopyButton label="Copy checklist" text={checklistText(result, checkedIds, checklistReviewIds, previousItems)} />
         </header>
         <div className="work-list">
           {brief.checklist.length === 0 && <p className="empty-group">No checklist items.</p>}
           {brief.checklist.map(item => {
-            const review = needsReview(brief, item.pointId);
+            const review = needsReview(brief, item.pointId, checklistReviewIds, item.id);
             const checked = checkedIds.includes(item.id);
             return (
               <label key={item.id} className={`checklist-row${review ? ' needs-review' : ''}`}>
-                <input type="checkbox" checked={checked} onChange={() => onToggle(item.id)} />
+                <input type="checkbox" checked={checked} disabled={busy} onChange={() => onToggle(item.id)} />
                 <span className="checklist-content">
                   <span className={checked ? 'checked-text' : ''}>{item.text}</span>
                   {review && <ReviewLabel />}
@@ -117,6 +120,15 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
               </label>
             );
           })}
+          {previousItems.map(item => (
+            <div className="checklist-row previous-item needs-review" key={`${item.pointId}:${item.text}`}>
+              <span className="checklist-content">
+                <span>{item.text}</span>
+                <span className="previous-item-note">Previously ticked · removed or replaced by the update</span>
+                <ReviewLabel />
+              </span>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -126,7 +138,7 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
             <h2 id="questions-title">Client questions</h2>
             <p>Highest priority first</p>
           </div>
-          <CopyButton label="Copy questions" text={questionsText(result)} />
+          <CopyButton label="Copy questions" text={questionsText(result, questionReviewIds)} />
         </header>
         <div className="work-list">
           {questions.length === 0 && <p className="empty-group">No client questions.</p>}
@@ -136,7 +148,7 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
               <article key={question.id} className="question-row">
                 <div className="question-meta">
                   <span className="priority-label">Priority {question.priority}</span>
-                  {needsReview(brief, question.pointId) && <ReviewLabel />}
+                  {needsReview(brief, question.pointId, questionReviewIds, question.id) && <ReviewLabel />}
                 </div>
                 {isEditing ? (
                   <InlineEditor label="Question wording" value={edit.value} onChange={onEditChange}
@@ -145,10 +157,10 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
                   <>
                     <p className="question-text">{question.text}</p>
                     <div className="inline-actions">
-                      <button className="text-button" type="button" disabled={!!edit}
+                      <button className="text-button" type="button" disabled={!!edit || busy}
                         aria-label={`Edit question: ${question.text}`}
                         onClick={() => onEdit({ kind: 'question', id: question.id, value: question.text })}>Edit</button>
-                      <button className="text-button remove-button" type="button"
+                      <button className="text-button remove-button" type="button" disabled={busy}
                         aria-label={`Remove question: ${question.text}`}
                         onClick={() => onRemoveQuestion(question.id)}>Remove</button>
                     </div>
@@ -185,5 +197,69 @@ export function ResultSections({ result, checkedIds, onToggle, edit, onEdit, onE
         </div>
       </section>
     </div>
+  );
+}
+
+export interface UpdateSummary {
+  changes: Change[];
+  addedPointIds: string[];
+}
+
+export function ReplyForm({ result, reply, onChange, onSubmit, busy, hasDrafts, error, summary }: {
+  result: AnalysisResult;
+  reply: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  busy: boolean;
+  hasDrafts: boolean;
+  error: string;
+  summary: UpdateSummary | null;
+}) {
+  const count = Array.from(reply).length;
+  const pointTitle = (id: string) => result.brief.points.find(point => point.id === id)?.title ?? id;
+
+  return (
+    <section className="reply-section" aria-labelledby="reply-heading">
+      <form onSubmit={event => { event.preventDefault(); onSubmit(); }}>
+        <div className="reply-heading">
+          <div>
+            <h2 id="reply-heading">Client reply</h2>
+            <p>Add the client's answers to update your brief and action plan.</p>
+          </div>
+          <span>{result.brief.replies.length} {result.brief.replies.length === 1 ? 'reply' : 'replies'} added</span>
+        </div>
+        <div className="textarea-frame reply-input">
+          <textarea id="client-reply" aria-label="Client reply" aria-describedby="reply-count"
+            rows={3} value={reply} disabled={busy} placeholder="Paste the client's answer here…"
+            onChange={event => onChange(Array.from(event.target.value).slice(0, REQUEST_LIMIT).join(''))} />
+          <div className="textarea-footer">
+            <span id="reply-count" className={count === REQUEST_LIMIT ? 'at-limit' : ''}>
+              {count.toLocaleString('en-US')} / 5,000 characters
+            </span>
+          </div>
+        </div>
+        {hasDrafts && <p className="form-note">Save or cancel your open edits before updating the brief.</p>}
+        {error && <p className="error-message" role="alert">{error}</p>}
+        <div className="reply-actions">
+          <button type="submit" className="primary-button" disabled={busy || hasDrafts || !reply.trim()}>
+            {busy ? 'Updating…' : error ? 'Retry update' : 'Update brief'} <span aria-hidden="true">→</span>
+          </button>
+          {busy && <span role="status" className="form-note">Updating your brief. This may take a moment.</span>}
+        </div>
+      </form>
+      {summary && <div className="update-summary" role="status">
+        <h3>What changed</h3>
+        {summary.changes.length === 0 && summary.addedPointIds.length === 0
+          ? <p>Reply added. No point values changed.</p>
+          : <ul>
+            {summary.changes.map(change => <li key={change.pointId}>
+              <strong>{pointTitle(change.pointId)}</strong>
+              <span>Before: {change.oldValue}</span>
+              <span>After: {change.newValue}</span>
+            </li>)}
+            {summary.addedPointIds.map(id => <li key={id}><strong>{pointTitle(id)}</strong><span>New point added</span></li>)}
+          </ul>}
+      </div>}
+    </section>
   );
 }
