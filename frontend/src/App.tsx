@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
-  briefText, pointValue, quoteRange, REQUEST_LIMIT, SAMPLE_REQUEST,
+  briefText, pointValue, quoteRange, REQUEST_LIMIT,
 } from './brief';
 import type { AnalysisResult, Brief, Point, PointStatus } from './brief';
 import { analyzeRequest, updateRequest } from './api';
@@ -9,6 +9,14 @@ import { emptyActionState, reconcileActionPlan, rememberQuestion } from './actio
 import type { ActionState } from './actionState';
 import { CopyButton, InlineEditor, ReplyForm, ResultSections } from './ResultSections';
 import type { PendingEdit, UpdateSummary } from './ResultSections';
+
+import { observeAccount, sampleMode, signOut } from './auth';
+import type { Account } from './auth';
+import { ApiError } from './http';
+import { projectApi, snapshot } from './projects';
+import type { OpenProject, Project, Snapshot, Version } from './projects';
+import { AuthForm } from './AuthForm';
+import { Projects, History, friendly, dateLabel } from './ProjectScreens';
 
 type ResultsView = 'brief' | 'action-plan';
 type Screen = 'request' | ResultsView;
@@ -85,7 +93,8 @@ function PointRow({ point, selected, onSelect, edit, busy, onEdit, onEditChange,
 }
 
 function Results({ result, view, onNavigate, actionState, busy, replyPanel, onToggle, onBriefChange,
-  onQuestionChange, drafts, onDraftChange, onBack }: {
+  onQuestionChange, drafts, onDraftChange, onBack, readOnly = false }: {
+  readOnly?: boolean;
   result: AnalysisResult;
   view: ResultsView;
   onNavigate: (view: ResultsView) => void;
@@ -202,7 +211,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
       </div>
     </nav>
     <main className="results page-shell">
-      <button type="button" className="back-button" onClick={onBack}>← Back to request</button>
+      <button type="button" className="back-button" onClick={onBack}>{readOnly ? '← Back to history' : '← Back to request'}</button>
       <div className="results-heading">
         <div>
           <h1 ref={headingRef} tabIndex={-1}>{view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.'}</h1>
@@ -245,8 +254,8 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         <section className="points-panel" aria-label="Brief points">
           <header className="brief-actions">
             <div>
-              <h2>Editable brief</h2>
-              <p>Select a point for evidence or edit its value.</p>
+              <h2>{readOnly ? 'Saved brief' : 'Editable brief'}</h2>
+              <p>{readOnly ? 'Select a point to see its evidence.' : 'Select a point for evidence or edit its value.'}</p>
             </div>
             <CopyButton label="Copy brief" text={briefText(result)} />
           </header>
@@ -291,6 +300,38 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
 }
 
 export default function App() {
+  const [user, setUser] = useState<Account | null>(null);
+  const [generation, setGeneration] = useState(0);
+  const previous = useRef<string | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => observeAccount(account => {
+    if (previous.current && previous.current !== account?.id) setGeneration(n => n + 1);
+    previous.current = account?.id ?? null;
+    setUser(account); setReady(true);
+  }), []);
+  return ready ? <Workspace key={generation} user={user} /> : <p className="page-shell">Opening BriefReady…</p>;
+}
+
+function Workspace({ user }: { user: Account | null }) {
+  const [panel, setPanel] = useState<'auth' | 'projects' | 'history' | null>(null);
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [project, setProject] = useState<Project | null>(null);
+  const [preview, setPreview] = useState<Version | null>(null);
+  const [baseline, setBaseline] = useState('');
+  const [conflict, setConflict] = useState<{ newest: OpenProject; data: Snapshot } | null>(null);
+  const [task, setTask] = useState('');
+  const [failure, setFailure] = useState('');
+  const retry = useRef<(() => void) | null>(null);
+  const alive = useRef(false);
+  const taskLock = useRef(false);
+  useEffect(() => {
+    alive.current = true;
+    function reauth() { setExpired(true); setPanel('auth'); }
+    window.addEventListener('briefready:reauth', reauth);
+    return () => { alive.current = false; window.removeEventListener('briefready:reauth', reauth); };
+  }, []);
+
   const [request, setRequest] = useState('');
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [screen, setScreen] = useState<Screen>('request');
@@ -299,11 +340,95 @@ export default function App() {
   const [hasEdits, setHasEdits] = useState(false);
   const [operation, setOperation] = useState<'analyze' | 'update' | null>(null);
   const operationRef = useRef(false);
-  const busy = operation !== null;
+  const busy = operation !== null || !!task;
   const [error, setError] = useState('');
   const [reply, setReply] = useState('');
   const [replyError, setReplyError] = useState('');
   const [summary, setSummary] = useState<UpdateSummary | null>(null);
+  const dirty = !!result && JSON.stringify(snapshot(result.brief, actionState)) !== baseline;
+  const outstanding = dirty || !!drafts.point || !!drafts.question || !!reply.trim() ||
+    (!!request.trim() && request !== result?.brief.originalRequest);
+  useEffect(() => {
+    if (!outstanding) return;
+    function warn(e: BeforeUnloadEvent) { e.preventDefault(); e.returnValue = ''; }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [outstanding]);
+  function mayLeave() {
+    return !outstanding || window.confirm('Leave this workspace and discard your unsaved changes?');
+  }
+  function load(opened: OpenProject, initialRequest = '') {
+    const v = opened.currentBrief;
+    setResult(v ? { brief: v.brief } : null);
+    setRequest(initialRequest || v?.brief.originalRequest || ''); setActionState(v?.actionState ?? emptyActionState);
+    setDrafts({ point: null, question: null }); setReply(''); setSummary(null);
+    setError(''); setReplyError(''); setHasEdits(false); setConflict(null); setPreview(null);
+    setProject(opened.project); setBaseline(v ? JSON.stringify(snapshot(v.brief, v.actionState)) : '');
+    setPanel(null); navigate(v ? 'brief' : 'request');
+  }
+  async function work(label: string, run: () => Promise<void>) {
+    if (!alive.current || taskLock.current) return;
+    taskLock.current = true; setTask(label); setFailure(''); retry.current = null;
+    try { await run(); }
+    catch (err) {
+      if (alive.current) {
+        setFailure(friendly(err));
+        retry.current = () => void work(label, run);
+      }
+    } finally { taskLock.current = false; if (alive.current) setTask(''); }
+  }
+  async function persist(target: Project, data: Snapshot, replace = false) {
+    const api = await projectApi();
+    try {
+      const saved = await api.save(target.id, target.currentVersionId, data);
+      if (!alive.current) return;
+      if (replace) load(saved);
+      else {
+        setProject(saved.project); setBaseline(JSON.stringify(data));
+        setPanel(null); setConflict(null); setHasEdits(false);
+      }
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 409) throw err;
+      const newest = await api.open(target.id);
+      if (alive.current) { setConflict({ newest, data }); setPanel(null); }
+    }
+  }
+  function save() {
+    if (!result) return;
+    if (!user) { setPanel('auth'); return; }
+    if (!project) return;
+    void work('Saving…', () => persist(project, snapshot(result.brief, actionState)));
+  }
+  function choose(p: Project) {
+    void work('Opening project…', async () => {
+      const opened = await (await projectApi()).open(p.id);
+      if (alive.current) load(opened, request);
+    });
+  }
+  function projectsHome() {
+    if (project && !mayLeave()) return;
+    if (project) {
+      setProject(null); setResult(null); setRequest(''); setPreview(null); setReply('');
+      setDrafts({ point: null, question: null }); setActionState(emptyActionState);
+      setSummary(null); setBaseline(''); setConflict(null); setHasEdits(false);
+    }
+    clearFailedTask(); setPanel('projects'); navigate('request');
+  }
+  function openVersion(id: string) {
+    if (!project) return;
+    void work('Opening version…', async () => {
+      const { version } = await (await projectApi()).version(project.id, id);
+      if (alive.current) { setPreview(version); setPanel(null); navigate('brief'); }
+    });
+  }
+  function restore() {
+    if (!preview || !project || !mayLeave()) return;
+    void work('Saving…', async () => {
+      const newest = await (await projectApi()).open(project.id);
+      if (alive.current) await persist(newest.project, snapshot(preview.brief, preview.actionState), true);
+    });
+  }
+  function clearFailedTask() { setFailure(''); retry.current = null; }
   const count = Array.from(request).length;
 
   useEffect(() => {
@@ -325,7 +450,7 @@ export default function App() {
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [screen]);
+  }, [screen, panel, project?.id]);
 
   function navigate(next: Screen) {
     if (next !== screenFromLocation()) window.history.pushState(null, '', screenUrl(next));
@@ -333,14 +458,19 @@ export default function App() {
   }
 
   async function runAnalysis(text: string) {
-    if (operationRef.current) return;
-    if ((hasEdits || drafts.point || drafts.question || reply.trim()) &&
+    if (operationRef.current || taskLock.current) return;
+    if (!user) { setNeedsLogin(true); setPanel('auth'); return; }
+    if (!project) { setPanel('projects'); return; }
+    if ((hasEdits || (user && dirty) || drafts.point || drafts.question || reply.trim()) &&
         !window.confirm('A new analysis will erase the current brief, edits, checklist ticks, question changes, and any unsent reply. Continue?')) return;
     operationRef.current = true;
+    clearFailedTask();
     setOperation('analyze');
     setError('');
     try {
-      setResult(await analyzeRequest(text));
+      const analyzed = await analyzeRequest(text);
+      if (!alive.current) return;
+      setResult(analyzed);
       setActionState(emptyActionState);
       setDrafts({ point: null, question: null });
       setReply('');
@@ -357,12 +487,14 @@ export default function App() {
   }
 
   async function runUpdate() {
-    if (!result || operationRef.current || drafts.point || drafts.question || !reply.trim()) return;
+    if (!user || !project || !result || operationRef.current || taskLock.current || drafts.point || drafts.question || !reply.trim()) return;
     operationRef.current = true;
+    clearFailedTask();
     setOperation('update');
     setReplyError('');
     try {
       const updated = await updateRequest(result.brief, reply);
+      if (!alive.current) return;
       const reconciled = reconcileActionPlan(result.brief, updated.brief, actionState);
       setResult({ brief: reconciled.brief });
       setActionState(reconciled.state);
@@ -373,6 +505,7 @@ export default function App() {
       });
       setReply('');
       setHasEdits(true);
+      await work('Saving…', () => persist(project, snapshot(reconciled.brief, reconciled.state)));
     } catch (err) {
       setReplyError(err instanceof Error ? err.message : 'Could not update the brief. Try again.');
     } finally {
@@ -388,12 +521,14 @@ export default function App() {
 
   function updateBrief(brief: Brief) {
     if (operationRef.current) return;
+    clearFailedTask();
     setResult(current => current ? { ...current, brief } : current);
     setHasEdits(true);
   }
 
   function toggleChecklist(id: string) {
     if (operationRef.current) return;
+    clearFailedTask();
     setActionState(current => ({
       ...current,
       checkedIds: current.checkedIds.includes(id) ? current.checkedIds.filter(item => item !== id) : [...current.checkedIds, id],
@@ -415,6 +550,7 @@ export default function App() {
 
   function changeDraft(kind: PendingEdit['kind'], edit: PendingEdit | null) {
     if (operationRef.current) return;
+    clearFailedTask();
     setDrafts(current => ({ ...current, [kind]: edit }));
   }
 
@@ -423,16 +559,48 @@ export default function App() {
       <header className="site-header">
         <div className="page-shell header-inner">
           <Brand />
+          <div className="tools account-tools">
+            {user && <><span>{user.name}</span>
+              <button className="text-button" disabled={busy} onClick={projectsHome}>Projects</button></>}
+            <button className="small-button" disabled={busy} onClick={() => {
+              if (!user) setPanel('auth');
+              else if (mayLeave()) void work('Signing out…', signOut);
+            }}>{user ? 'Sign out' : 'Sign in'}</button>
+          </div>
         </div>
       </header>
 
-      {result && screen !== 'request' ? <Results result={result} view={screen} onNavigate={navigate}
-        actionState={actionState} busy={busy} onToggle={toggleChecklist} onBriefChange={updateBrief}
+      {sampleMode && <p className="mode-note">Development sample mode · Accounts and projects reset on refresh.</p>}
+      {failure && <div role="alert" className="page-shell workspace-tools">{failure}
+        <button disabled={busy} className="text-button" onClick={() => retry.current?.()}>Retry</button></div>}
+      {task && <p role="status" className="page-shell workspace-note">{task}</p>}
+      {panel === 'auth' ? <AuthForm needsLogin={needsLogin} expired={expired} allowAccount={email => !user || email.toLowerCase() === user.email?.toLowerCase() || mayLeave()} onClose={() => { setExpired(false); setNeedsLogin(false); setPanel(null); }} />
+       : user && (!project || panel === 'projects') ? <Projects busy={busy} pendingRequest={request} choose={choose} />
+       : panel === 'history' && project ? <History project={project} busy={busy} open={openVersion} close={() => { setPreview(null); setPanel(null); }} />
+       : <>
+      {user && <div className="page-shell workspace-tools">
+        <strong>{project?.name ?? 'Workspace'}</strong>
+        {preview ? <><span>Version {preview.versionNumber} · {dateLabel(preview.createdAt)} · Read-only</span>
+          <button className="small-button" disabled={busy || !!conflict} onClick={restore}>Restore this version</button>
+          <button className="text-button" disabled={busy} onClick={() => { setPreview(null); setConflict(null); navigate(result ? 'brief' : 'request'); }}>Return to current work</button></>
+        : <>{result && <><span role="status">{task === 'Saving…' ? task : dirty || drafts.point || drafts.question ? 'Unsaved changes' : 'Saved'}</span>
+          <button className="small-button save-button" disabled={busy || !dirty || !!conflict || !!drafts.point || !!drafts.question} onClick={save}>Save brief</button></>}
+          {project && <button className="text-button" disabled={busy} onClick={() => setPanel('history')}>Version history</button>}</>}
+      </div>}
+      {conflict && <section className="page-shell conflict" role="alert"><h2>A newer version was saved</h2>
+        <p>Your work is still here. Open the latest save, or keep your changes as the next version.</p>
+        <button disabled={busy} className="small-button" onClick={() => { if (mayLeave()) load(conflict.newest); }}>Use latest save</button>{' '}
+        <button disabled={busy} className="small-button" onClick={() => void work('Saving…', () =>
+          persist(conflict.newest.project, conflict.data, !!preview))}>Save my version</button>
+      </section>}
+      {(preview || result) && (screen !== 'request' || preview) ? <Results result={preview ? { brief: preview.brief } : result!}
+        readOnly={!!preview} view={screen === 'action-plan' ? screen : 'brief'} onNavigate={navigate}
+        actionState={preview?.actionState ?? actionState} busy={busy || !!preview || !!conflict} onToggle={toggleChecklist} onBriefChange={updateBrief}
         onQuestionChange={changeQuestion}
-        replyPanel={<ReplyForm result={result} reply={reply} onChange={value => { setReply(value); setReplyError(''); }}
+        replyPanel={preview || conflict ? null : <ReplyForm result={result!} reply={reply} onChange={value => { setReply(value); setReplyError(''); }}
           onSubmit={() => void runUpdate()} busy={busy} hasDrafts={!!(drafts.point || drafts.question)}
           error={replyError} summary={summary} />}
-        drafts={drafts} onDraftChange={changeDraft} onBack={() => navigate('request')} /> : (
+        drafts={preview ? { point: null, question: null } : drafts} onDraftChange={changeDraft} onBack={() => preview ? setPanel('history') : navigate('request')} /> : (
         <main className="intake page-shell">
           <div className="intro">
             <div className="intro-rule" aria-hidden="true" />
@@ -469,17 +637,13 @@ export default function App() {
               <button className="primary-button" type="submit" disabled={!request.trim() || busy}>
                 {operation === 'analyze' ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze'} <span aria-hidden="true">→</span>
               </button>
-              <button type="button" className="sample-button" disabled={busy}
-                onClick={() => { setRequest(SAMPLE_REQUEST); setError(''); }}>
-                Try a sample <span aria-hidden="true">↗</span>
-              </button>
             </div>
             {result && <button type="button" className="back-button resume-button"
               onClick={() => navigate('brief')}>Return to current brief →</button>}
             {operation === 'analyze' && <p className="form-note" role="status">Analyzing your request. This may take a moment.</p>}
           </form>
         </main>
-      )}
+      )}</>}
     </>
   );
 }

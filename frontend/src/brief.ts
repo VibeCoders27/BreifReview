@@ -36,7 +36,6 @@ export interface AnalysisResult {
 }
 
 export const REQUEST_LIMIT = 5000;
-export const SAMPLE_REQUEST = 'Build a simple one-page website for my bakery ASAP. Add separate pages for the menu and contact. I will send the photos.';
 
 export type ChecklistItem = Brief['checklist'][number];
 export type Question = Brief['questions'][number];
