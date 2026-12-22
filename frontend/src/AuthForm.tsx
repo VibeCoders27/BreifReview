@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { authenticate, demoEmail, sampleMode } from './auth';
+import { authenticate, AuthMessage, demoEmail, emptyProfile, sampleMode } from './auth';
+import { ProfileFields } from './ProfileForm';
 
 function EyeButton({ visible, field, toggle }: { visible: boolean; field: string; toggle: () => void }) {
   return <button type="button" className="text-button eye-button" aria-label={(visible ? 'Hide ' : 'Show ') + field}
@@ -17,7 +18,7 @@ export function AuthForm({ onClose, expired, needsLogin, allowAccount }: {
   allowAccount: (email: string) => boolean;
 }) {
   const [register, setRegister] = useState(false);
-  const [name, setName] = useState('');
+  const [profile, setProfile] = useState(emptyProfile);
   const [confirm, setConfirm] = useState('');
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [email, setEmail] = useState('');
@@ -37,17 +38,17 @@ export function AuthForm({ onClose, expired, needsLogin, allowAccount }: {
 
   async function submit() {
     if (working || !allowAccount(email.trim())) return;
-    if (register && !name.trim()) { setError('Enter your name to create your account.'); return; }
+    if (register && !profile.name.trim()) { setError('Enter your name to create your account.'); return; }
     if (register && password !== confirm) { setError('Your passwords differ. Enter the same password in both boxes.'); return; }
     setWorking(true); setError(''); setNotice('');
     try {
-      if (await authenticate(email, password, register, name.trim())) onClose();
+      if (await authenticate(email, password, register, { ...profile, name: profile.name.trim(), mainWork: profile.mainWork.trim() })) onClose();
       else {
         changeMode(false);
         setNotice('Check your inbox for a confirmation link. Once you confirm your email, sign in here.');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not connect. Please try again.');
+      setError(err instanceof AuthMessage ? err.message : 'Could not connect. Please try again.');
     } finally { setWorking(false); }
   }
 
@@ -71,9 +72,8 @@ export function AuthForm({ onClose, expired, needsLogin, allowAccount }: {
         {needsLogin && !expired && <p>Sign in to analyze your request. Your text will be ready when you choose a project.</p>}
         {expired && <p>Your session expired. Sign in again to continue with your work.</p>}
         <form className="auth-form" onSubmit={e => { e.preventDefault(); void submit(); }}>
-          {register && <><label htmlFor="auth-name">Your name</label>
-            <input id="auth-name" autoComplete="name" required disabled={working} value={name}
-              onChange={e => { setName(e.target.value); setError(''); }} /></>}
+          {register && <ProfileFields profile={profile} disabled={working}
+            onChange={value => { setProfile(value); setError(''); }} />}
           <label htmlFor="auth-email">Email address</label>
           <input id="auth-email" type="email" autoComplete="email" required disabled={working}
             value={email} onChange={e => { setEmail(e.target.value); setError(''); }} />
@@ -103,7 +103,7 @@ export function AuthForm({ onClose, expired, needsLogin, allowAccount }: {
             setEmail(demoEmail); setPassword('sample-bakery'); setVisible(false); setError('');
             setNotice('Sample details filled in. Choose Sign in to continue.'); submitButton.current?.focus();
           }}>Fill bakery sample login</button>
-          <small>{demoEmail} · sample-bakery</small>
+          <small>{demoEmail}</small>
         </div>}
         {sampleMode && register && <p className="auth-caption">Use made-up details for a temporary sample account.</p>}
         <div className="auth-return"><button className="text-button" disabled={working} onClick={onClose}>

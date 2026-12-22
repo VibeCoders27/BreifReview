@@ -16,6 +16,7 @@ import { ApiError } from './http';
 import { projectApi, snapshot } from './projects';
 import type { OpenProject, Project, Snapshot, Version } from './projects';
 import { AuthForm } from './AuthForm';
+import { EditProfile } from './ProfileForm';
 import { Projects, History, friendly, dateLabel } from './ProjectScreens';
 
 type ResultsView = 'brief' | 'action-plan';
@@ -313,6 +314,8 @@ export default function App() {
 }
 
 function Workspace({ user }: { user: Account | null }) {
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
   const [panel, setPanel] = useState<'auth' | 'projects' | 'history' | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -560,7 +563,9 @@ function Workspace({ user }: { user: Account | null }) {
         <div className="page-shell header-inner">
           <Brand />
           <div className="tools account-tools">
-            {user && <><span>{user.name}</span>
+            {user && <><button type="button" className="text-button profile-link" disabled={busy || expired}
+              aria-haspopup="dialog" onClick={() => { setProfileSaved(false); setEditingProfile(true); }}>
+              {user.name || 'Your account'} <span className="profile-link-label">Edit profile</span></button>
               <button className="text-button" disabled={busy} onClick={projectsHome}>Projects</button></>}
             <button className="small-button" disabled={busy} onClick={() => {
               if (!user) setPanel('auth');
@@ -569,6 +574,8 @@ function Workspace({ user }: { user: Account | null }) {
           </div>
         </div>
       </header>
+      {editingProfile && user && <EditProfile account={user} onClose={saved => { setEditingProfile(false); setProfileSaved(saved); }} />}
+      <div role="status" className="page-shell profile-notice">{profileSaved && 'Profile saved.'}</div>
 
       {sampleMode && <p className="mode-note">Development sample mode · Accounts and projects reset on refresh.</p>}
       {failure && <div role="alert" className="page-shell workspace-tools">{failure}

@@ -636,8 +636,16 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 .auth-paper { background: var(--paper); border: 1px solid #a9b2a4; border-top: 3px solid var(--green); padding: clamp(20px, 3vw, 38px); box-shadow: 5px 5px 0 #e1dfd3; }
 .auth-paper h2 { font: bold 2rem/1.1 var(--serif); letter-spacing: -.04em; margin: 0 0 20px; }
 .auth-form label { display: block; font-size: .9rem; font-weight: 650; margin: 16px 0 7px; }
-.auth-form input { width: 100%; min-height: 46px; padding: 8px 12px; font: inherit; color: var(--ink); background: #fffefb; border: 1px solid #90998c; border-radius: 2px; }
-.auth-form input:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.auth-form input, .auth-form select { width: 100%; min-height: 46px; padding: 8px 12px; font: inherit; color: var(--ink); background: #fffefb; border: 1px solid #90998c; border-radius: 2px; }
+.auth-form input:focus-visible, .auth-form select:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
+.field-hint, .profile-link-label { font-size: .85em; font-weight: 400; }
+.profile-link { overflow-wrap: anywhere; max-width: 100%; min-height: 44px; }
+.profile-link-label { text-decoration: underline; margin-inline-start: .3em; }
+.profile-dialog { width: min(28rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); color: var(--ink); }
+.profile-dialog::backdrop { background: rgb(35 48 37 / 42%); }
+.profile-actions { margin-top: 1.25rem; }
+.profile-actions button, .clear-role { min-height: 44px; }
+.profile-notice:not(:empty) { padding-block: .65rem; color: var(--green); }
 .auth-password { position: relative; }
 .auth-password input { padding-right: 64px; }
 .auth-password button { position: absolute; right: 4px; top: 1px; min-height: 44px; min-width: 52px; }
