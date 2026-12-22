@@ -592,8 +592,19 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 .tools, .workspace-tools { display: flex; align-items: center; gap: .85rem; flex-wrap: wrap; }
 .workspace-tools { padding-block: .85rem; border-bottom: 1px solid var(--line); }
 .workspace-tools strong { overflow-wrap: anywhere; }
-.account-tools { font-size: .88rem; justify-content: flex-end; min-width: 0; }
-.account-tools span { overflow-wrap: anywhere; }
+.account-actions { display: grid; grid-template-columns: minmax(0, auto) auto auto; align-items: center; gap: .4rem; min-width: 0; max-width: 100%; }
+.account-action { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .55rem; min-width: 48px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 4px; background: transparent; color: var(--green); font-size: 1.125rem; font-weight: 650; }
+.account-action svg { width: 26px; height: 26px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.account-name { overflow-wrap: anywhere; min-width: 0; text-align: start; }
+.power-action { padding-inline: 10px; }
+.account-action:disabled { opacity: .45; }
+.account-tip { display: none; position: absolute; z-index: 5; top: 100%; inset-inline-end: 0; white-space: nowrap; padding: 5px 9px; border-radius: 3px; background: #274c3a; color: white; font-size: .85rem; font-weight: 500; }
+.profile-link .account-tip { inset-inline: 0 auto; }
+.account-action:focus .account-tip { display: block; }
+@media (hover: hover) {
+  .account-action:hover:enabled { background: #e3e9dc; }
+  .account-action:hover:enabled .account-tip { display: block; }
+}
 .account-page { padding-block: clamp(1.5rem, 5vw, 4rem); }
 .account-page fieldset { min-width: 0; padding: 0; border: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -609,7 +620,9 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 .conflict { border-left: 3px solid var(--amber); padding: .8rem 1rem; background: #f6ecd6; }
 @media (max-width: 600px) {
   .header-inner { flex-wrap: wrap; padding-block: .6rem; gap: .4rem; }
-  .account-tools { gap: .6rem; }
+  .account-actions { gap: .15rem; width: 100%; grid-template-columns: minmax(0, 1fr) auto auto; }
+  .profile-link { justify-content: flex-start; }
+  .account-action { padding-inline: 8px; }
   .workspace-tools { gap: .55rem; }
 }
 
@@ -638,9 +651,7 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 .auth-form label { display: block; font-size: .9rem; font-weight: 650; margin: 16px 0 7px; }
 .auth-form input, .auth-form select { width: 100%; min-height: 46px; padding: 8px 12px; font: inherit; color: var(--ink); background: #fffefb; border: 1px solid #90998c; border-radius: 2px; }
 .auth-form input:focus-visible, .auth-form select:focus-visible { outline: 3px solid var(--green); outline-offset: 2px; }
-.field-hint, .profile-link-label { font-size: .85em; font-weight: 400; }
-.profile-link { overflow-wrap: anywhere; max-width: 100%; min-height: 44px; }
-.profile-link-label { text-decoration: underline; margin-inline-start: .3em; }
+.field-hint { font-size: .85em; font-weight: 400; }
 .profile-dialog { width: min(28rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); color: var(--ink); }
 .profile-dialog::backdrop { background: rgb(35 48 37 / 42%); }
 .profile-actions { margin-top: 1.25rem; }

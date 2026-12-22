@@ -562,16 +562,22 @@ function Workspace({ user }: { user: Account | null }) {
       <header className="site-header">
         <div className="page-shell header-inner">
           <Brand />
-          <div className="tools account-tools">
-            {user && <><button type="button" className="text-button profile-link" disabled={busy || expired}
+          {user ? <div className="account-actions">
+            <button type="button" className="account-action profile-link" disabled={busy || expired}
+              aria-label={`Edit profile for ${user.name || 'your account'}`}
               aria-haspopup="dialog" onClick={() => { setProfileSaved(false); setEditingProfile(true); }}>
-              {user.name || 'Your account'} <span className="profile-link-label">Edit profile</span></button>
-              <button className="text-button" disabled={busy} onClick={projectsHome}>Projects</button></>}
-            <button className="small-button" disabled={busy} onClick={() => {
-              if (!user) setPanel('auth');
-              else if (mayLeave()) void work('Signing out…', signOut);
-            }}>{user ? 'Sign out' : 'Sign in'}</button>
-          </div>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.75" />
+                <path d="M4 21v-1a8 8 0 0 1 16 0v1" /></svg>
+              <span className="account-name">{user.name || 'Your account'}</span>
+              <span className="account-tip" aria-hidden="true">Edit profile</span>
+            </button>
+            <button type="button" className="account-action" disabled={busy} onClick={projectsHome}>Projects</button>
+            <button type="button" className="account-action power-action" aria-label="Sign out" disabled={busy}
+              onClick={() => { if (mayLeave()) void work('Signing out…', signOut); }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10m-5.2-8a9 9 0 1 0 10.4 0" /></svg>
+              <span className="account-tip" aria-hidden="true">Sign out</span>
+            </button>
+          </div> : <button className="small-button" disabled={busy} onClick={() => setPanel('auth')}>Sign in</button>}
         </div>
       </header>
       {editingProfile && user && <EditProfile account={user} onClose={saved => { setEditingProfile(false); setProfileSaved(saved); }} />}
