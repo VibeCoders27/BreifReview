@@ -20,7 +20,18 @@ Category = Literal[
 
 PointStatus = Literal["confirmed", "unclear", "missing"]
 QuoteSource = Literal["request", "reply"]
-ErrorCode = Literal["INVALID_INPUT", "TEXT_TOO_LONG", "RATE_LIMITED", "ANALYSIS_FAILED"]
+ErrorCode = Literal[
+    "INVALID_INPUT",
+    "TEXT_TOO_LONG",
+    "RATE_LIMITED",
+    "UNAUTHENTICATED",
+    "AUTH_UNAVAILABLE",
+    "PROJECT_NOT_FOUND",
+    "VERSION_NOT_FOUND",
+    "VERSION_CONFLICT",
+    "STORAGE_FAILED",
+    "ANALYSIS_FAILED",
+]
 
 
 class AnalyzeRequest(BaseModel):
@@ -129,3 +140,126 @@ class ErrorResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     error: ErrorDetail
+
+
+# ---------------------------------------------------------------------------
+# Project and saved brief models (contract/API.md)
+# ---------------------------------------------------------------------------
+
+
+class PreviousChecklistItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    text: str
+    pointId: str
+    pointValueAtCheck: Optional[str] = None
+
+
+class QuestionPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: Question
+    currentId: str
+    text: Optional[str] = None
+    review: bool
+
+
+class ActionState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checkedIds: list[str] = Field(default_factory=list)
+    checklistReviewIds: list[str] = Field(default_factory=list)
+    previousItems: list[PreviousChecklistItem] = Field(default_factory=list)
+    questionReviewIds: list[str] = Field(default_factory=list)
+    questionPreferences: list[QuestionPreference] = Field(default_factory=list)
+
+
+class Project(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+    clientName: Optional[str] = None
+    createdAt: str
+    updatedAt: str
+    currentVersionId: Optional[str] = None
+
+
+class SavedBriefVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    versionNumber: int = Field(ge=1)
+    createdAt: str
+    brief: Brief
+    actionState: ActionState
+
+
+class VersionSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    versionNumber: int = Field(ge=1)
+    createdAt: str
+
+
+class CreateProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: StrictStr
+    clientName: Optional[StrictStr] = None
+
+
+class UpdateProjectRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: Optional[StrictStr] = None
+    clientName: Optional[StrictStr] = None
+
+
+class ProjectResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: Project
+
+
+class ProjectListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    projects: list[Project] = Field(default_factory=list)
+
+
+class OpenedProjectResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: Project
+    currentBrief: Optional[SavedBriefVersion] = None
+
+
+class VersionListResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    currentVersionId: Optional[str] = None
+    versions: list[VersionSummary] = Field(default_factory=list)
+
+
+class VersionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: SavedBriefVersion
+
+
+class SaveBriefRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    baseVersionId: Optional[StrictStr] = None
+    brief: Brief
+    actionState: ActionState
+
+
+class SaveBriefResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project: Project
+    currentBrief: SavedBriefVersion

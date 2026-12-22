@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
@@ -20,6 +20,7 @@ from analyzer import (
     update_brief,
     validate_incoming_brief,
 )
+from auth import AuthFailure, get_optional_user_id, require_user_id
 from config import (
     MAX_TEXT_LENGTH,
     get_allowed_origins,
@@ -32,11 +33,37 @@ from rate_limit import SlidingWindowRateLimiter
 from schemas import (
     AnalyzeRequest,
     AnalyzeResponse,
+    CreateProjectRequest,
     ErrorDetail,
     ErrorResponse,
     HealthResponse,
+    OpenedProjectResponse,
+    ProjectListResponse,
+    ProjectResponse,
+    SaveBriefRequest,
+    SaveBriefResponse,
+    UpdateProjectRequest,
     UpdateRequest,
     UpdateResponse,
+    VersionListResponse,
+    VersionResponse,
+)
+from storage import (
+    MAX_PROJECT_NAME_LENGTH,
+    ProjectNotFoundError,
+    StorageError,
+    VersionConflictError,
+    VersionNotFoundError,
+    _is_valid_uuid,
+    create_project,
+    delete_project,
+    get_project_version,
+    get_project_with_current_brief,
+    list_project_versions,
+    list_projects,
+    save_project_brief_version,
+    update_project_metadata,
+    validate_saved_brief_snapshot,
 )
 
 
@@ -116,6 +143,10 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
         "model": ErrorResponse,
         "description": "Invalid input, blank text, invalid brief, or text exceeding 5,000 characters.",
     },
+    401: {
+        "model": ErrorResponse,
+        "description": "Invalid, expired, or anonymous authentication token.",
+    },
     429: {
         "model": ErrorResponse,
         "description": "Rate limit exceeded for this client IP.",
@@ -123,6 +154,41 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     500: {
         "model": ErrorResponse,
         "description": "AI analysis failed or could not complete.",
+    },
+    503: {
+        "model": ErrorResponse,
+        "description": "Authentication service temporarily unavailable.",
+    },
+}
+
+PROJECT_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {
+        "model": ErrorResponse,
+        "description": "Invalid project metadata or request payload.",
+    },
+    401: {
+        "model": ErrorResponse,
+        "description": "Authentication required, or session is invalid or expired.",
+    },
+    404: {
+        "model": ErrorResponse,
+        "description": "Project or version not found.",
+    },
+    409: {
+        "model": ErrorResponse,
+        "description": "A newer brief version was saved; reload before saving.",
+    },
+    429: {
+        "model": ErrorResponse,
+        "description": "Rate limit exceeded for this client IP.",
+    },
+    500: {
+        "model": ErrorResponse,
+        "description": "Could not complete project storage operation.",
+    },
+    503: {
+        "model": ErrorResponse,
+        "description": "Authentication service temporarily unavailable.",
     },
 }
 
@@ -136,7 +202,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "Accept", "X-Request-ID"],
 )
 
@@ -188,6 +254,35 @@ async def api_error_handler(_: Request, exc: APIError) -> JSONResponse:
     return _error_response(exc.status_code, exc.code, exc.message, headers=exc.headers)
 
 
+@app.exception_handler(AuthFailure)
+async def auth_failure_handler(_: Request, exc: AuthFailure) -> JSONResponse:
+    return _error_response(exc.status_code, exc.code, exc.message)
+
+
+@app.exception_handler(ProjectNotFoundError)
+async def project_not_found_handler(_: Request, __: ProjectNotFoundError) -> JSONResponse:
+    return _error_response(404, "PROJECT_NOT_FOUND", "Project not found.")
+
+
+@app.exception_handler(VersionNotFoundError)
+async def version_not_found_handler(_: Request, __: VersionNotFoundError) -> JSONResponse:
+    return _error_response(404, "VERSION_NOT_FOUND", "Saved brief version not found.")
+
+
+@app.exception_handler(VersionConflictError)
+async def version_conflict_handler(_: Request, __: VersionConflictError) -> JSONResponse:
+    return _error_response(
+        409,
+        "VERSION_CONFLICT",
+        "A newer version of this brief was already saved. Reload and try again.",
+    )
+
+
+@app.exception_handler(StorageError)
+async def storage_error_handler(_: Request, exc: StorageError) -> JSONResponse:
+    return _error_response(500, "STORAGE_FAILED", exc.message)
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, __: RequestValidationError) -> JSONResponse:
     return _error_response(400, "INVALID_INPUT", "Please check your request and try again.")
@@ -218,7 +313,11 @@ def health() -> HealthResponse:
     responses=ERROR_RESPONSES,
     tags=["brief"],
 )
-def analyze(request: Request, payload: AnalyzeRequest) -> AnalyzeResponse:
+def analyze(
+    request: Request,
+    payload: AnalyzeRequest,
+    _user_id: str | None = Depends(get_optional_user_id),
+) -> AnalyzeResponse:
     _enforce_rate_limit(request)
     original_request = payload.request
 
@@ -242,7 +341,11 @@ def analyze(request: Request, payload: AnalyzeRequest) -> AnalyzeResponse:
     responses=ERROR_RESPONSES,
     tags=["brief"],
 )
-def update(request: Request, payload: UpdateRequest) -> UpdateResponse:
+def update(
+    request: Request,
+    payload: UpdateRequest,
+    _user_id: str | None = Depends(get_optional_user_id),
+) -> UpdateResponse:
     _enforce_rate_limit(request)
     reply = payload.reply
 
@@ -263,3 +366,187 @@ def update(request: Request, payload: UpdateRequest) -> UpdateResponse:
         raise APIError(500, "ANALYSIS_FAILED", exc.message) from exc
 
     return UpdateResponse(brief=updated_brief, changes=changes)
+
+
+def _validate_project_name(raw_name: str | None) -> str:
+    if raw_name is None:
+        raise APIError(400, "INVALID_INPUT", "Project name is required.")
+    trimmed = raw_name.strip()
+    if not trimmed or len(trimmed) > MAX_PROJECT_NAME_LENGTH:
+        raise APIError(400, "INVALID_INPUT", "Project name must be between 1 and 120 characters.")
+    return trimmed
+
+
+def _validate_client_name(raw_client_name: str | None) -> str | None:
+    if raw_client_name is None:
+        return None
+    trimmed = raw_client_name.strip()
+    if not trimmed or len(trimmed) > MAX_PROJECT_NAME_LENGTH:
+        raise APIError(400, "INVALID_INPUT", "Client name must be between 1 and 120 characters.")
+    return trimmed
+
+
+@app.post(
+    "/projects",
+    response_model=ProjectResponse,
+    status_code=201,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def create_project_endpoint(
+    request: Request,
+    payload: CreateProjectRequest,
+    user_id: str = Depends(require_user_id),
+) -> ProjectResponse:
+    _enforce_rate_limit(request)
+    name = _validate_project_name(payload.name)
+    client_name = _validate_client_name(payload.clientName)
+    project = create_project(owner_id=user_id, name=name, client_name=client_name)
+    return ProjectResponse(project=project)
+
+
+@app.get(
+    "/projects",
+    response_model=ProjectListResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def list_projects_endpoint(
+    request: Request,
+    user_id: str = Depends(require_user_id),
+) -> ProjectListResponse:
+    _enforce_rate_limit(request)
+    projects = list_projects(owner_id=user_id)
+    return ProjectListResponse(projects=projects)
+
+
+@app.get(
+    "/projects/{project_id}",
+    response_model=OpenedProjectResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def get_project_endpoint(
+    request: Request,
+    project_id: str,
+    user_id: str = Depends(require_user_id),
+) -> OpenedProjectResponse:
+    _enforce_rate_limit(request)
+    project, current_brief = get_project_with_current_brief(owner_id=user_id, project_id=project_id)
+    return OpenedProjectResponse(project=project, currentBrief=current_brief)
+
+
+@app.patch(
+    "/projects/{project_id}",
+    response_model=ProjectResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def update_project_endpoint(
+    request: Request,
+    project_id: str,
+    payload: UpdateProjectRequest,
+    user_id: str = Depends(require_user_id),
+) -> ProjectResponse:
+    _enforce_rate_limit(request)
+    has_name = "name" in payload.model_fields_set
+    has_client_name = "clientName" in payload.model_fields_set
+    if not has_name and not has_client_name:
+        raise APIError(400, "INVALID_INPUT", "Provide a project name or client name to update.")
+
+    validated_name = _validate_project_name(payload.name) if has_name else None
+    validated_client_name = _validate_client_name(payload.clientName) if has_client_name else None
+
+    project = update_project_metadata(
+        owner_id=user_id,
+        project_id=project_id,
+        has_name=has_name,
+        name=validated_name,
+        has_client_name=has_client_name,
+        client_name=validated_client_name,
+    )
+    return ProjectResponse(project=project)
+
+
+@app.delete(
+    "/projects/{project_id}",
+    status_code=204,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def delete_project_endpoint(
+    request: Request,
+    project_id: str,
+    user_id: str = Depends(require_user_id),
+) -> Response:
+    _enforce_rate_limit(request)
+    delete_project(owner_id=user_id, project_id=project_id)
+    return Response(status_code=204)
+
+
+@app.get(
+    "/projects/{project_id}/versions",
+    response_model=VersionListResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def list_project_versions_endpoint(
+    request: Request,
+    project_id: str,
+    user_id: str = Depends(require_user_id),
+) -> VersionListResponse:
+    _enforce_rate_limit(request)
+    current_version_id, versions = list_project_versions(owner_id=user_id, project_id=project_id)
+    return VersionListResponse(currentVersionId=current_version_id, versions=versions)
+
+
+@app.get(
+    "/projects/{project_id}/versions/{version_id}",
+    response_model=VersionResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def get_project_version_endpoint(
+    request: Request,
+    project_id: str,
+    version_id: str,
+    user_id: str = Depends(require_user_id),
+) -> VersionResponse:
+    _enforce_rate_limit(request)
+    version = get_project_version(owner_id=user_id, project_id=project_id, version_id=version_id)
+    return VersionResponse(version=version)
+
+
+@app.put(
+    "/projects/{project_id}/brief",
+    response_model=SaveBriefResponse,
+    responses=PROJECT_ERROR_RESPONSES,
+    tags=["projects"],
+)
+def save_project_brief_endpoint(
+    request: Request,
+    project_id: str,
+    payload: SaveBriefRequest,
+    user_id: str = Depends(require_user_id),
+) -> SaveBriefResponse:
+    _enforce_rate_limit(request)
+
+    if "baseVersionId" not in payload.model_fields_set:
+        raise APIError(400, "INVALID_INPUT", "baseVersionId is required.")
+
+    if payload.baseVersionId is not None and not _is_valid_uuid(payload.baseVersionId):
+        raise APIError(400, "INVALID_INPUT", "baseVersionId must be a valid UUID or null.")
+
+    try:
+        validate_saved_brief_snapshot(payload.brief, payload.actionState)
+    except ValueError as exc:
+        raise APIError(400, "INVALID_INPUT", "The submitted brief or action state is invalid.") from exc
+
+    project, current_brief = save_project_brief_version(
+        owner_id=user_id,
+        project_id=project_id,
+        base_version_id=payload.baseVersionId,
+        brief=payload.brief,
+        action_state=payload.actionState,
+    )
+    return SaveBriefResponse(project=project, currentBrief=current_brief)

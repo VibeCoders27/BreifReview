@@ -1,7 +1,8 @@
 import { quoteRange, REQUEST_LIMIT } from './brief';
 import type { AnalysisResult, Brief, Point, UpdateResult } from './brief';
 
-const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, '');
+import { sampleMode, sampleAccountId } from './auth';
+import { apiRequest } from './http';
 
 function invalidResponse(): never {
   throw new Error('The server returned a brief that does not match the API contract. Please try again.');
@@ -71,35 +72,10 @@ function validateBrief(value: unknown, request: string, replies: string[]): Brie
 }
 
 async function post(path: string, payload: object): Promise<Record<string, unknown>> {
-  if (!baseUrl) throw new Error('The API address is missing. Set VITE_API_BASE_URL in frontend/.env.');
-  const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 120_000);
-  try {
-    let response: Response;
-    try {
-      response = await fetch(`${baseUrl}${path}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-    } catch {
-      throw new Error(controller.signal.aborted
-        ? 'The server took too long to respond. Please try again.'
-        : 'Could not reach BriefReady’s backend. Check that it is running and try again.');
-    }
-    const data: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      if (isRecord(data) && isRecord(data.error) && typeof data.error.message === 'string') {
-        throw new Error(data.error.message);
-      }
-      throw new Error('The server could not complete the request. Please try again.');
-    }
-    if (!isRecord(data)) invalidResponse();
-    return data;
-  } finally {
-    window.clearTimeout(timeout);
-  }
+  if (sampleMode) sampleAccountId();
+  const data = await apiRequest<unknown>(path, 'POST', payload, !sampleMode);
+  if (!isRecord(data)) invalidResponse();
+  return data;
 }
 
 export async function analyzeRequest(request: string): Promise<AnalysisResult> {
