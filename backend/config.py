@@ -37,6 +37,34 @@ def get_groq_api_key() -> str:
     return os.getenv("GROQ_API_KEY", "").strip()
 
 
+class SupabaseConfigError(RuntimeError):
+    """Raised when required Supabase configuration is missing."""
+
+
+def get_supabase_url() -> str:
+    """Return the configured Supabase project URL without trailing slashes."""
+    return os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+
+
+def get_supabase_secret_key() -> str:
+    """Return the configured server-only Supabase secret key without logging or exposing it."""
+    return os.getenv("SUPABASE_SECRET_KEY", "").strip()
+
+
+def is_supabase_configured() -> bool:
+    """Return True when both Supabase URL and secret key are configured."""
+    return bool(get_supabase_url() and get_supabase_secret_key())
+
+
+def require_supabase_config() -> tuple[str, str]:
+    """Return (supabase_url, supabase_secret_key) or raise SupabaseConfigError."""
+    url = get_supabase_url()
+    secret_key = get_supabase_secret_key()
+    if not url or not secret_key:
+        raise SupabaseConfigError("Supabase storage is not configured.")
+    return url, secret_key
+
+
 def get_allowed_origins() -> list[str]:
     """Return allowed CORS origins without wildcards.
 

@@ -2,9 +2,10 @@
 fastapi==0.168.3
 uvicorn==0.58.0
 groq==1.7.0
+supabase==2.34.3
 pydantic==2.14.4
 python-dotenv==1.2.4
 
 # HTTP client and automated testing
-httpx==0.29.0
+httpx==0.28.1
 pytest==9.2.0
