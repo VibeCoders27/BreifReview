@@ -41,10 +41,8 @@ const STATUS_GROUPS: { status: PointStatus; label: string; symbol: string; descr
 
 function Brand() {
   return (
-    <div className="brand">
-      <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-      <span>Brief<span className="brand-accent">Ready</span></span>
-    </div>
+    <img className="brand" src={import.meta.env.BASE_URL + 'briefready-logo.png'} alt="BriefReady"
+      width={2092} height={752} />
   );
 }
 

@@ -40,26 +40,14 @@ button:focus-visible, textarea:focus-visible {
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 23px;
-  font-weight: 760;
-  letter-spacing: -1.3px;
+  display: block;
+  width: 208px;
+  max-width: 100%;
+  height: auto;
+  flex-shrink: 0;
+  filter: brightness(1.08);
+  mix-blend-mode: darken;
 }
-.brand-accent { color: var(--green); }
-.brand-mark {
-  display: grid;
-  align-content: center;
-  gap: 4px;
-  width: 35px;
-  height: 35px;
-  background: #284e3e;
-  padding: 7px;
-}
-.brand-mark i { height: 3px; width: 100%; background: #f8f5e9; }
-.brand-mark i:nth-child(2) { width: 70%; }
-.brand-mark i:nth-child(3) { width: 86%; }
 .intake {
   display: grid;
   grid-template-columns: minmax(0, .95fr) minmax(0, 1fr);
@@ -548,8 +536,7 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 @media (max-width: 760px) {
   .page-shell { width: calc(100% - 40px); }
   .header-inner { min-height: 64px; }
-  .brand { font-size: 21px; }
-  .brand-mark { width: 30px; height: 30px; padding: 6px; gap: 3px; }
+  .brand { width: min(176px, 60%); }
   .intake { display: block; min-height: auto; padding-block: 42px 60px; }
   .intro-rule { margin-bottom: 18px; height: 4px; }
   .intro h1 { font-size: clamp(42px, 9.3vw, 64px); max-width: 520px; }
