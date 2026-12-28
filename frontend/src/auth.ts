@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { UiError } from './i18n';
 
 export const sampleMode = import.meta.env.DEV && import.meta.env.VITE_USE_SAMPLE_PROJECTS === 'true';
 const url = import.meta.env.VITE_SUPABASE_URL?.trim();
@@ -14,7 +15,6 @@ export const workRoles = ['Freelancer', 'Small team member', 'Agency', 'Other'] 
 export type Profile = { name: string; workRole: typeof workRoles[number] | ''; mainWork: string };
 export const emptyProfile: Profile = { name: '', workRole: '', mainWork: '' };
 export type Account = Profile & { id: string; email?: string };
-export class AuthMessage extends Error {}
 
 function metadata(profile: Profile) {
   return { full_name: profile.name.trim(), work_role: profile.workRole || null, main_work: profile.mainWork.trim() || null };
@@ -55,7 +55,7 @@ export async function accessSession(refresh = false) {
   sessionReads++;
   try {
     const { data, error } = refresh ? await client.auth.refreshSession() : await client.auth.getSession();
-    if (error || (expectedUser && data.session?.user.id !== expectedUser)) throw new Error('Please sign in again to continue.');
+    if (error || (expectedUser && data.session?.user.id !== expectedUser)) throw new UiError('Please sign in again to continue.');
     return data.session;
   } finally { sessionReads--; }
 }
@@ -63,52 +63,52 @@ export async function accessSession(refresh = false) {
 export async function authenticate(email: string, password: string, register: boolean, profile: Profile) {
   email = email.trim().toLowerCase();
   if (sampleMode) {
-    if (register && accounts.has(email)) throw new AuthMessage('Try signing in with this email.');
+    if (register && accounts.has(email)) throw new UiError('Try signing in with this email.');
     if (register) accounts.set(email, { password, profile });
     const account = accounts.get(email);
-    if (!account || account.password !== password) throw new AuthMessage('Check your email and password and try again.');
+    if (!account || account.password !== password) throw new UiError('Check your email and password and try again.');
     sampleUser = { id: email, email, ...account.profile };
     listeners.forEach(listener => listener(sampleUser));
     return true;
   }
-  if (!client) throw new AuthMessage('Sign-in is waiting for the Supabase connection to be set up.');
+  if (!client) throw new UiError('Sign-in is waiting for the Supabase connection to be set up.');
   const { data, error } = register ? await client.auth.signUp({ email, password, options: { data: metadata(profile) } })
     : await client.auth.signInWithPassword({ email, password });
   if (error) {
-    if (error.code === 'email_not_confirmed') throw new AuthMessage('Confirm your email using the link in your inbox, then sign in.');
-    if (error.status === 429) throw new AuthMessage('Too many attempts. Wait a moment and try again.');
-    if (error.code === 'weak_password') throw new AuthMessage('Choose a stronger password and try again.');
-    throw new AuthMessage(register ? 'Could not create your account. Check your details and try again.'
+    if (error.code === 'email_not_confirmed') throw new UiError('Confirm your email using the link in your inbox, then sign in.');
+    if (error.status === 429) throw new UiError('Too many attempts. Wait a moment and try again.');
+    if (error.code === 'weak_password') throw new UiError('Choose a stronger password and try again.');
+    throw new UiError(register ? 'Could not create your account. Check your details and try again.'
       : 'Could not sign in. Check your connection, email and password, then try again.');
   }
   return !!data.session;
 }
 
 export function sampleAccountId() {
-  if (!sampleMode || !sampleUser) throw new Error('Sign in to open your projects.');
+  if (!sampleMode || !sampleUser) throw new UiError('Sign in to open your projects.');
   return sampleUser.id;
 }
 
 export async function saveProfile(profile: Profile) {
   if (sampleMode) {
     const account = sampleUser && accounts.get(sampleUser.id);
-    if (!sampleUser || !account) throw new AuthMessage('Sign in again to save your profile.');
+    if (!sampleUser || !account) throw new UiError('Sign in again to save your profile.');
     account.profile = profile;
     sampleUser = { ...sampleUser, ...profile };
     listeners.forEach(listener => listener(sampleUser));
     return;
   }
-  if (!client) throw new AuthMessage('The account service is unavailable. Please try again.');
+  if (!client) throw new UiError('The account service is unavailable. Please try again.');
   const { error } = await client.auth.updateUser({ data: metadata(profile) });
-  if (error?.status === 429) throw new AuthMessage('Too many attempts. Wait a moment and try again.');
-  if (error?.status === 401 || error?.code === 'session_not_found') throw new AuthMessage('Sign in again to save your profile.');
-  if (error) throw new AuthMessage('Could not save your profile. Check your connection and try again.');
+  if (error?.status === 429) throw new UiError('Too many attempts. Wait a moment and try again.');
+  if (error?.status === 401 || error?.code === 'session_not_found') throw new UiError('Sign in again to save your profile.');
+  if (error) throw new UiError('Could not save your profile. Check your connection and try again.');
 }
 
 export async function signOut() {
   if (client) {
     const { error } = await client.auth.signOut({ scope: 'local' });
-    if (error) throw new Error('Could not sign out. Please try again.');
+    if (error) throw new UiError('Could not sign out. Please try again.');
   } else {
     sampleUser = null;
     listeners.forEach(listener => listener(null));

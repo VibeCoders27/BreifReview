@@ -11,13 +11,22 @@ import httpx
 from postgrest.exceptions import APIError as PostgrestAPIError
 
 from auth import get_supabase_client
-from config import MAX_TEXT_LENGTH, SupabaseConfigError
+from config import (
+    MAX_COMBINED_ANALYSIS_LENGTH,
+    MAX_SOURCE_TEXT_LENGTH,
+    MAX_SOURCES,
+    MAX_TEXT_LENGTH,
+    SupabaseConfigError,
+)
 from schemas import (
     ActionState,
     Brief,
     Project,
+    QuoteReference,
     SavedBriefVersion,
+    Source,
     VersionSummary,
+    is_valid_output_language,
 )
 
 logger = logging.getLogger("briefready")
@@ -356,12 +365,65 @@ def get_project_version(
     return _row_to_saved_brief_version(rows[0])
 
 
+def _resolve_saved_ref_text(
+    ref: QuoteReference,
+    original_request: str,
+    replies: list[str],
+    sources_by_id: dict[str, Source],
+) -> Optional[str]:
+    if ref.quoteSource == "request":
+        if ref.sourceId is not None or ref.replyIndex is not None:
+            return None
+        return original_request
+    if ref.quoteSource == "reply":
+        if ref.sourceId is not None or ref.replyIndex is None or ref.replyIndex < 0 or ref.replyIndex >= len(replies):
+            return None
+        return replies[ref.replyIndex]
+    if ref.quoteSource == "source":
+        if ref.replyIndex is not None or not ref.sourceId or ref.sourceId not in sources_by_id:
+            return None
+        return sources_by_id[ref.sourceId].text
+    return None
+
+
 def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> None:
     """Validate Brief and ActionState invariants for PUT /projects/{projectId}/brief."""
     if not brief.originalRequest or not brief.originalRequest.strip():
         raise ValueError("Brief originalRequest must be a non-empty string.")
-    if len(brief.originalRequest) > MAX_TEXT_LENGTH:
+
+    sources = brief.sources or []
+    if len(sources) > MAX_SOURCES:
+        raise ValueError("Brief exceeds maximum number of sources.")
+
+    if not sources and len(brief.originalRequest) > MAX_TEXT_LENGTH:
         raise ValueError("Brief originalRequest exceeds 5,000 characters.")
+
+    if brief.outputLanguage is not None and not is_valid_output_language(brief.outputLanguage):
+        raise ValueError("Brief outputLanguage must be a lowercase two-letter ISO 639-1 code.")
+
+    sources_by_id: dict[str, Source] = {}
+    combined_source_len = 0
+    for src in sources:
+        if not src.id or not src.id.strip():
+            raise ValueError("Source id must be non-blank.")
+        if src.id in sources_by_id:
+            raise ValueError("Duplicate source id in brief.sources.")
+        if not src.name or not src.name.strip():
+            raise ValueError("Source name must be non-blank.")
+        if not src.text or not src.text.strip():
+            raise ValueError("Source text must be non-blank.")
+        if len(src.text) > MAX_SOURCE_TEXT_LENGTH:
+            raise ValueError("Source text exceeds 10,000 characters.")
+        combined_source_len += len(src.text)
+        sources_by_id[src.id] = src
+
+    if sources:
+        first_is_display_copy = brief.originalRequest == sources[0].text
+        total_len = combined_source_len + (0 if first_is_display_copy else len(brief.originalRequest))
+        if not first_is_display_copy and len(brief.originalRequest) > MAX_TEXT_LENGTH:
+            raise ValueError("Brief originalRequest exceeds 5,000 characters.")
+        if total_len > MAX_COMBINED_ANALYSIS_LENGTH:
+            raise ValueError("Combined brief text exceeds 25,000 characters.")
 
     for reply in brief.replies:
         if not reply or not reply.strip():
@@ -378,19 +440,28 @@ def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> No
 
         if point.quoteSource == "reply":
             if (
-                point.replyIndex is None
+                point.sourceId is not None
+                or point.replyIndex is None
                 or point.replyIndex < 0
                 or point.replyIndex >= len(brief.replies)
             ):
-                raise ValueError("Point replyIndex is out of range for replies.")
+                raise ValueError("Point replyIndex/sourceId is invalid for quoteSource 'reply'.")
             source_text = brief.replies[point.replyIndex]
+        elif point.quoteSource == "source":
+            if (
+                point.replyIndex is not None
+                or not point.sourceId
+                or point.sourceId not in sources_by_id
+            ):
+                raise ValueError("Point sourceId/replyIndex is invalid for quoteSource 'source'.")
+            source_text = sources_by_id[point.sourceId].text
         elif point.quoteSource == "request":
-            if point.replyIndex is not None:
-                raise ValueError("Request-sourced point cannot have replyIndex.")
+            if point.replyIndex is not None or point.sourceId is not None:
+                raise ValueError("Request-sourced point cannot have replyIndex or sourceId.")
             source_text = brief.originalRequest
         else:
-            if point.replyIndex is not None:
-                raise ValueError("Point replyIndex must be null unless quoteSource is 'reply'.")
+            if point.replyIndex is not None or point.sourceId is not None:
+                raise ValueError("Missing point cannot have replyIndex or sourceId.")
             source_text = None
 
         if not point.editedByUser:
@@ -401,6 +472,7 @@ def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> No
                     or point.quoteStart is not None
                     or point.quoteEnd is not None
                     or point.quoteSource is not None
+                    or point.sourceId is not None
                     or point.replyIndex is not None
                 ):
                     raise ValueError("Missing point violated nullability rules.")
@@ -419,7 +491,6 @@ def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> No
                 if point.status == "unclear" and point.value != "To be confirmed":
                     raise ValueError("Unclear point must have value 'To be confirmed'.")
         else:
-            # User-edited points keep their edited values, but any retained quote offsets must still be valid.
             if (
                 point.quote is not None
                 and point.quoteStart is not None
@@ -459,7 +530,8 @@ def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> No
         question_map[question.id] = question
 
     contradiction_ids: set[str] = set()
-    all_sources = [brief.originalRequest, *brief.replies]
+    req_reply_sources = [brief.originalRequest, *brief.replies]
+    all_sources = [*req_reply_sources, *(s.text for s in sources)]
     for contradiction in brief.contradictions:
         if not contradiction.id or not contradiction.id.strip():
             raise ValueError("Contradiction must have a non-empty id.")
@@ -469,9 +541,25 @@ def validate_saved_brief_snapshot(brief: Brief, action_state: ActionState) -> No
         for pid in contradiction.pointIds:
             if pid not in point_map:
                 raise ValueError("Contradiction references an unknown point.")
-        for quote in contradiction.quotes:
-            if not quote or not any(quote in src for src in all_sources):
-                raise ValueError("Contradiction quote could not be verified.")
+        if contradiction.quoteReferences is not None:
+            if len(contradiction.quoteReferences) != len(contradiction.quotes):
+                raise ValueError("Contradiction quoteReferences length must match quotes.")
+            for q_text, ref in zip(contradiction.quotes, contradiction.quoteReferences):
+                ref_text = _resolve_saved_ref_text(ref, brief.originalRequest, brief.replies, sources_by_id)
+                if (
+                    ref_text is None
+                    or ref.quoteStart < 0
+                    or ref.quoteEnd <= ref.quoteStart
+                    or ref.quoteEnd > len(ref_text)
+                    or ref_text[ref.quoteStart : ref.quoteEnd] != q_text
+                ):
+                    raise ValueError("Contradiction quoteReference does not match referenced slice.")
+        else:
+            for quote in contradiction.quotes:
+                if not quote or not any(quote in src for src in all_sources):
+                    raise ValueError("Contradiction quote could not be verified.")
+                if sources and any(quote in s.text for s in sources) and not any(quote in src for src in req_reply_sources):
+                    raise ValueError("Contradiction quoteReferences required for listed source quotes.")
 
     # ActionState validation (contract/API.md)
     for cid in action_state.checkedIds:

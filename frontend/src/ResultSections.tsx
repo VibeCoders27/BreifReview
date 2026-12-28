@@ -1,12 +1,15 @@
+import { useLanguage } from './language';
 import { useEffect, useRef, useState } from 'react';
-import { checklistText, needsReview, orderedQuestions, questionsText, REQUEST_LIMIT } from './brief';
-import type { AnalysisResult, Change } from './brief';
+import { checklistText, needsReview, orderedQuestions, questionsText, quoteDocument, REQUEST_LIMIT } from './brief';
+import type { AnalysisResult, Change, QuoteReference } from './brief';
 import type { ActionState } from './actionState';
+import type { Notice } from './i18n';
 
 export type PendingEdit = { kind: 'point' | 'question'; id: string; value: string };
 
 export function CopyButton({ label, text, ariaLabel }: { label: string; text: string; ariaLabel?: string }) {
-  const [feedback, setFeedback] = useState('');
+  const { t } = useLanguage();
+  const [feedback, setFeedback] = useState<Notice | ''>('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => () => {
@@ -43,18 +46,20 @@ export function CopyButton({ label, text, ariaLabel }: { label: string; text: st
       <button className="small-button" type="button" aria-label={ariaLabel} onClick={() => void copy()}>
         {label}
       </button>
-      <span className="copy-feedback" role="status">{feedback}</span>
+      <span className="copy-feedback" role="status">{feedback && t(feedback)}</span>
     </div>
   );
 }
 
-export function InlineEditor({ value, label, onChange, onSave, onCancel }: {
+export function InlineEditor({ value, label, placeholder, onChange, onSave, onCancel }: {
   value: string;
   label: string;
+  placeholder?: string;
   onChange: (value: string) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useLanguage();
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { field.current?.focus(); }, []);
 
@@ -65,22 +70,23 @@ export function InlineEditor({ value, label, onChange, onSave, onCancel }: {
     }}>
       <label className="editor-label">
         {label}
-        <textarea ref={field} value={value} rows={3} onChange={event => onChange(event.target.value)} />
+        <textarea ref={field} value={value} placeholder={placeholder} rows={3} onChange={event => onChange(event.target.value)} />
       </label>
       <div className="inline-actions">
-        <button type="submit" className="small-button save-button" disabled={!value.trim()}>Save</button>
-        <button type="button" className="small-button" onClick={onCancel}>Cancel</button>
+        <button type="submit" className="small-button save-button" disabled={!value.trim()}>{t("Save")}</button>
+        <button type="button" className="small-button" onClick={onCancel}>{t("Cancel")}</button>
       </div>
     </form>
   );
 }
 
 export function ReviewLabel() {
-  return <span className="review-label">Please review</span>;
+  const { t } = useLanguage();
+  return <span className="review-label">{t("Please review")}</span>;
 }
 
 export function ResultSections({ result, actionState, busy, onToggle, edit, onEdit, onEditChange,
-  onSave, onCancel, onRemoveQuestion }: {
+  onSave, onCancel, onRemoveQuestion, onSelectQuote }: {
   result: AnalysisResult;
   actionState: ActionState;
   busy: boolean;
@@ -91,7 +97,9 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
   onSave: () => void;
   onCancel: () => void;
   onRemoveQuestion: (id: string) => void;
+  onSelectQuote: (quote: string, reference: QuoteReference) => void;
 }) {
+  const { t } = useLanguage();
   const { brief } = result;
   const { checkedIds, checklistReviewIds, previousItems, questionReviewIds } = actionState;
   const questions = orderedQuestions(brief);
@@ -100,13 +108,13 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
       <section id="checklist" className="work-section" aria-labelledby="checklist-title">
         <header className="work-heading">
           <div>
-            <h2 id="checklist-title">Deliverables checklist</h2>
-            <p>{checkedIds.length} of {brief.checklist.length} ticked</p>
+            <h2 id="checklist-title">{t("Deliverables checklist")}</h2>
+            <p>{t('{checked} of {total} ticked', { checked: checkedIds.length, total: brief.checklist.length })}</p>
           </div>
-          <CopyButton label="Copy checklist" text={checklistText(result, checkedIds, checklistReviewIds, previousItems)} />
+          <CopyButton label={t("Copy checklist")} text={checklistText(result, checkedIds, checklistReviewIds, previousItems)} />
         </header>
         <div className="work-list">
-          {brief.checklist.length === 0 && <p className="empty-group">No checklist items.</p>}
+          {brief.checklist.length === 0 && <p className="empty-group">{t("No checklist items.")}</p>}
           {brief.checklist.map(item => {
             const review = needsReview(brief, item.pointId, checklistReviewIds, item.id);
             const checked = checkedIds.includes(item.id);
@@ -124,7 +132,7 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
             <div className="checklist-row previous-item needs-review" key={`${item.pointId}:${item.text}`}>
               <span className="checklist-content">
                 <span>{item.text}</span>
-                <span className="previous-item-note">Previously ticked · removed or replaced by the update</span>
+                <span className="previous-item-note">{t("Previously ticked · removed or replaced by the update")}</span>
                 <ReviewLabel />
               </span>
             </div>
@@ -135,34 +143,34 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
       <section id="questions" className="work-section" aria-labelledby="questions-title">
         <header className="work-heading">
           <div>
-            <h2 id="questions-title">Client questions</h2>
-            <p>Highest priority first</p>
+            <h2 id="questions-title">{t("Client questions")}</h2>
+            <p>{t("Highest priority first")}</p>
           </div>
-          <CopyButton label="Copy questions" text={questionsText(result, questionReviewIds)} />
+          <CopyButton label={t("Copy questions")} text={questionsText(result, questionReviewIds)} />
         </header>
         <div className="work-list">
-          {questions.length === 0 && <p className="empty-group">No client questions.</p>}
+          {questions.length === 0 && <p className="empty-group">{t("No client questions.")}</p>}
           {questions.map(question => {
             const isEditing = edit?.kind === 'question' && edit.id === question.id;
             return (
               <article key={question.id} className="question-row">
                 <div className="question-meta">
-                  <span className="priority-label">Priority {question.priority}</span>
+                  <span className="priority-label">{t('Priority {number}', { number: question.priority })}</span>
                   {needsReview(brief, question.pointId, questionReviewIds, question.id) && <ReviewLabel />}
                 </div>
                 {isEditing ? (
-                  <InlineEditor label="Question wording" value={edit.value} onChange={onEditChange}
+                  <InlineEditor label={t("Question wording")} value={edit.value} onChange={onEditChange}
                     onSave={onSave} onCancel={onCancel} />
                 ) : (
                   <>
                     <p className="question-text">{question.text}</p>
                     <div className="inline-actions">
                       <button className="text-button" type="button" disabled={!!edit || busy}
-                        aria-label={`Edit question: ${question.text}`}
-                        onClick={() => onEdit({ kind: 'question', id: question.id, value: question.text })}>Edit</button>
+                        aria-label={t('Edit question: {text}', { text: question.text })}
+                        onClick={() => onEdit({ kind: 'question', id: question.id, value: question.text })}>{t("Edit")}</button>
                       <button className="text-button remove-button" type="button" disabled={busy}
-                        aria-label={`Remove question: ${question.text}`}
-                        onClick={() => onRemoveQuestion(question.id)}>Remove</button>
+                        aria-label={t('Remove question: {text}', { text: question.text })}
+                        onClick={() => onRemoveQuestion(question.id)}>{t("Remove")}</button>
                     </div>
                   </>
                 )}
@@ -175,21 +183,32 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
       <section id="contradictions" className="work-section contradiction-section" aria-labelledby="contradictions-title">
         <header className="work-heading">
           <div>
-            <h2 id="contradictions-title">Contradictions</h2>
-            <p>{brief.contradictions.length} conflicting {brief.contradictions.length === 1 ? 'requirement' : 'requirements'}</p>
+            <h2 id="contradictions-title">{t("Contradictions")}</h2>
+            <p>{t(brief.contradictions.length === 1 ? '{count} conflicting requirement' : '{count} conflicting requirements', { count: brief.contradictions.length })}</p>
           </div>
         </header>
         <div className="work-list">
-          {brief.contradictions.length === 0 && <p className="empty-group">No contradictions found.</p>}
+          {brief.contradictions.length === 0 && <p className="empty-group">{t("No contradictions found.")}</p>}
           {brief.contradictions.map(contradiction => (
             <article className="contradiction-row" key={contradiction.id}>
               <p className="contradiction-explanation">{contradiction.explanation}</p>
               {contradiction.pointIds.some(id => needsReview(brief, id)) && <ReviewLabel />}
               <div className="conflicting-quotes">
-                {contradiction.quotes.map((quote, index) => <blockquote key={index}>“{quote}”</blockquote>)}
+                {contradiction.quotes.map((quote, index) => {
+                  const reference = contradiction.quoteReferences?.[index];
+                  const source = reference && quoteDocument(brief, reference, t);
+                  return reference && source
+                    ? <blockquote className="referenced-quote" key={index}>
+                      <button type="button" onClick={() => onSelectQuote(quote, reference)}>
+                        <strong>{source.name} <span aria-hidden="true">↖</span></strong>
+                        <span dir="auto">“{quote}”</span>
+                      </button>
+                    </blockquote>
+                    : <blockquote key={index}>“{quote}”</blockquote>;
+                })}
               </div>
               <div className="contradiction-question">
-                <strong>Question to ask</strong>
+                <strong>{t("Question to ask")}</strong>
                 <p>{contradiction.question}</p>
               </div>
             </article>
@@ -212,9 +231,10 @@ export function ReplyForm({ result, reply, onChange, onSubmit, busy, hasDrafts, 
   onSubmit: () => void;
   busy: boolean;
   hasDrafts: boolean;
-  error: string;
+  error: Notice | '';
   summary: UpdateSummary | null;
 }) {
+  const { t } = useLanguage();
   const count = Array.from(reply).length;
   const pointTitle = (id: string) => result.brief.points.find(point => point.id === id)?.title ?? id;
 
@@ -223,41 +243,42 @@ export function ReplyForm({ result, reply, onChange, onSubmit, busy, hasDrafts, 
       <form onSubmit={event => { event.preventDefault(); onSubmit(); }}>
         <div className="reply-heading">
           <div>
-            <h2 id="reply-heading">Client reply</h2>
-            <p>Add the client's answers to update your brief and action plan.</p>
+            <h2 id="reply-heading">{t("Client reply")}</h2>
+            <p>{t("Add the client's answers to update your brief and action plan.")}</p>
           </div>
-          <span>{result.brief.replies.length} {result.brief.replies.length === 1 ? 'reply' : 'replies'} added</span>
+          <span>{t(result.brief.replies.length === 1 ? '{count} reply added' : '{count} replies added', { count: result.brief.replies.length })}</span>
         </div>
         <div className="textarea-frame reply-input">
-          <textarea id="client-reply" aria-label="Client reply" aria-describedby="reply-count"
-            rows={3} value={reply} disabled={busy} placeholder="Paste the client's answer here…"
-            onChange={event => onChange(Array.from(event.target.value).slice(0, REQUEST_LIMIT).join(''))} />
+          <textarea id="client-reply" aria-label={t("Client reply")} aria-describedby="reply-count"
+            rows={3} value={reply} disabled={busy} placeholder={t("Paste the client's answer here…")}
+            onChange={event => onChange(event.target.value)} />
           <div className="textarea-footer">
-            <span id="reply-count" className={count === REQUEST_LIMIT ? 'at-limit' : ''}>
-              {count.toLocaleString('en-US')} / 5,000 characters
+            <span id="reply-count" className={count >= REQUEST_LIMIT ? 'at-limit' : ''}>
+              {t('{count} / {limit} characters', { count, limit: REQUEST_LIMIT })}
+              {count > REQUEST_LIMIT && ` · ${t('Reply is too long')}`}
             </span>
           </div>
         </div>
-        {hasDrafts && <p className="form-note">Save or cancel your open edits before updating the brief.</p>}
-        {error && <p className="error-message" role="alert">{error}</p>}
+        {hasDrafts && <p className="form-note">{t("Save or cancel your open edits before updating the brief.")}</p>}
+        {error && <p className="error-message" role="alert">{t(error)}</p>}
         <div className="reply-actions">
-          <button type="submit" className="primary-button" disabled={busy || hasDrafts || !reply.trim()}>
-            {busy ? 'Updating…' : error ? 'Retry update' : 'Update brief'} <span aria-hidden="true">→</span>
+          <button type="submit" className="primary-button" disabled={busy || hasDrafts || !reply.trim() || count > REQUEST_LIMIT}>
+            {t(busy ? 'Updating…' : error ? 'Retry update' : 'Update brief')} <span aria-hidden="true">→</span>
           </button>
-          {busy && <span role="status" className="form-note">Updating your brief. This may take a moment.</span>}
+          {busy && <span role="status" className="form-note">{t("Updating your brief. This may take a moment.")}</span>}
         </div>
       </form>
       {summary && <div className="update-summary" role="status">
-        <h3>What changed</h3>
+        <h3>{t("What changed")}</h3>
         {summary.changes.length === 0 && summary.addedPointIds.length === 0
-          ? <p>Reply added. No point values changed.</p>
+          ? <p>{t("Reply added. No point values changed.")}</p>
           : <ul>
             {summary.changes.map(change => <li key={change.pointId}>
               <strong>{pointTitle(change.pointId)}</strong>
-              <span>Before: {change.oldValue}</span>
-              <span>After: {change.newValue}</span>
+              <span>{t('Before: {value}', { value: change.oldValue === 'To be confirmed' ? t('To be confirmed') : change.oldValue })}</span>
+              <span>{t('After: {value}', { value: change.newValue === 'To be confirmed' ? t('To be confirmed') : change.newValue })}</span>
             </li>)}
-            {summary.addedPointIds.map(id => <li key={id}><strong>{pointTitle(id)}</strong><span>New point added</span></li>)}
+            {summary.addedPointIds.map(id => <li key={id}><strong>{pointTitle(id)}</strong><span>{t("New point added")}</span></li>)}
           </ul>}
       </div>}
     </section>

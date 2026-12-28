@@ -6,10 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-devanagari": "^6.0.0",
     "@supabase/supabase-js": "2.121.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "postal-mime": "^4.3.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

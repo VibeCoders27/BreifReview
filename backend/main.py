@@ -22,11 +22,15 @@ from analyzer import (
 )
 from auth import AuthFailure, get_optional_user_id, require_user_id
 from config import (
+    MAX_COMBINED_ANALYSIS_LENGTH,
+    MAX_SOURCE_TEXT_LENGTH,
+    MAX_SOURCES,
     MAX_TEXT_LENGTH,
     get_allowed_origins,
     get_log_level,
     get_rate_limit_requests,
     get_rate_limit_window_seconds,
+    get_trusted_proxy_ips,
     is_rate_limit_enabled,
 )
 from rate_limit import SlidingWindowRateLimiter
@@ -47,6 +51,7 @@ from schemas import (
     UpdateResponse,
     VersionListResponse,
     VersionResponse,
+    is_valid_output_language,
 )
 from storage import (
     MAX_PROJECT_NAME_LENGTH,
@@ -114,12 +119,15 @@ def _error_response(
 
 
 def _client_ip(request: Request) -> str:
-    forwarded_for = request.headers.get("x-forwarded-for", "")
-    if forwarded_for:
-        return forwarded_for.split(",")[0].strip() or "unknown"
-    if request.client and request.client.host:
-        return request.client.host
-    return "unknown"
+    peer_ip = request.client.host if (request.client and request.client.host) else "unknown"
+    trusted_proxies = get_trusted_proxy_ips()
+    if peer_ip in trusted_proxies:
+        forwarded_for = request.headers.get("x-forwarded-for", "")
+        if forwarded_for:
+            candidate = forwarded_for.split(",")[0].strip()
+            if candidate:
+                return candidate
+    return peer_ip
 
 
 def _enforce_rate_limit(request: Request) -> None:
@@ -319,16 +327,59 @@ def analyze(
     _user_id: str | None = Depends(get_optional_user_id),
 ) -> AnalyzeResponse:
     _enforce_rate_limit(request)
+
+    if "outputLanguage" in payload.model_fields_set:
+        if not is_valid_output_language(payload.outputLanguage):
+            raise APIError(
+                400,
+                "INVALID_OUTPUT_LANGUAGE",
+                "outputLanguage must be a lowercase two-letter ISO 639-1 code.",
+            )
+    output_language = payload.outputLanguage
+
     original_request = payload.request
+    if original_request is not None:
+        if len(original_request) > MAX_TEXT_LENGTH:
+            raise APIError(400, "TEXT_TOO_LONG", "Please use 5,000 characters or fewer.")
+        if not original_request.strip():
+            raise APIError(400, "INVALID_INPUT", "Please enter a project request.")
 
-    if len(original_request) > MAX_TEXT_LENGTH:
-        raise APIError(400, "TEXT_TOO_LONG", "Please use 5,000 characters or fewer.")
+    raw_sources = payload.sources
+    effective_sources = None
+    if raw_sources is not None:
+        if len(raw_sources) > MAX_SOURCES:
+            raise APIError(400, "TEXT_TOO_LONG", "Please submit 5 sources or fewer.")
+        if len(raw_sources) > 0:
+            seen_ids: set[str] = set()
+            for src in raw_sources:
+                if not src.id.strip():
+                    raise APIError(400, "INVALID_INPUT", "Each source must have a non-blank id.")
+                if src.id in seen_ids:
+                    raise APIError(400, "INVALID_INPUT", "Source IDs must be unique.")
+                seen_ids.add(src.id)
+                if not src.name.strip():
+                    raise APIError(400, "INVALID_INPUT", "Each source must have a non-blank name.")
+                if not src.text.strip():
+                    raise APIError(400, "INVALID_INPUT", "Each source must have non-blank text.")
+                if len(src.text) > MAX_SOURCE_TEXT_LENGTH:
+                    raise APIError(400, "TEXT_TOO_LONG", "Each source must use 10,000 characters or fewer.")
+            effective_sources = raw_sources
 
-    if not original_request.strip():
-        raise APIError(400, "INVALID_INPUT", "Please enter a project request.")
+    if original_request is None and not effective_sources:
+        raise APIError(400, "INVALID_INPUT", "Please enter a project request or add at least one source.")
+
+    combined_len = (len(original_request) if original_request is not None else 0) + sum(
+        len(src.text) for src in (effective_sources or [])
+    )
+    if combined_len > MAX_COMBINED_ANALYSIS_LENGTH:
+        raise APIError(400, "TEXT_TOO_LONG", "Combined analysis text must be 25,000 characters or fewer.")
 
     try:
-        brief = analyze_request(original_request)
+        brief = analyze_request(
+            original_request=original_request,
+            sources=effective_sources,
+            output_language=output_language,
+        )
     except AnalysisError as exc:
         raise APIError(500, "ANALYSIS_FAILED", exc.message) from exc
 
