@@ -1,7 +1,7 @@
 export const LANGUAGE_NAMES = { en: 'English', hi: 'हिन्दी', mr: 'मराठी' } as const;
 export type Language = keyof typeof LANGUAGE_NAMES;
 
-const translations = {
+export const translations = {
   "Language": ["भाषा", "भाषा"],
   "Choose language": ["भाषा चुनें", "भाषा निवडा"],
   "English": ["अंग्रेज़ी", "इंग्रजी"],
@@ -324,7 +324,7 @@ const translations = {
   "Risks": ["जोखिम", "धोके"],
   "No risks found.": ["कोई जोखिम नहीं मिला।", "कोणताही धोका आढळला नाही."],
   "Vague wording": ["अस्पष्ट भाषा", "संदिग्ध शब्दरचना"],
-  "Unclear, with vague wording": ["अस्पष्ट और धुँधली भाषा", "अस्पष्ट, संदिग्ध शब्दरचनेसह"],
+  "Unclear, with vague wording": ["अस्पष्ट शब्दों में लिखा है", "शब्दरचना अस्पष्ट आहे"],
   "Edited by you, not confirmed by the client": ["आपने बदला है, ग्राहक ने पुष्टि नहीं की है", "तुम्ही बदलले आहे, ग्राहकाने पुष्टी केलेली नाही"],
   "Next actions": ["अगले कदम", "पुढची पावले"],
   "No follow-up actions found.": ["आगे के लिए कोई कदम नहीं मिला।", "पुढे करायचे कोणतेही काम आढळले नाही."],
@@ -334,7 +334,7 @@ const translations = {
   "How is this calculated?": ["इसकी गणना कैसे होती है?", "ही गणना कशी होते?"],
   "Based on fixed rules, not AI. A guide, not a guarantee.": ["यह तय नियमों पर आधारित है, AI पर नहीं। यह मार्गदर्शन है, गारंटी नहीं।", "हे ठरावीक नियमांवर आधारित आहे, AI वर नाही. हे मार्गदर्शन आहे, हमी नाही."],
   "Category weights": ["श्रेणियों का भार", "श्रेणींचे वजन"],
-  "Multiply each point’s weight by its value. Divide the total earned weight by the total possible weight, then multiply by {maximum}.": ["हर बिंदु के भार को उसके मान से गुणा करें। मिले हुए कुल भार को कुल संभव भार से भाग दें, फिर {maximum} से गुणा करें।", "प्रत्येक मुद्द्याचे वजन त्याच्या मूल्याने गुणा. मिळालेल्या एकूण वजनाला शक्य असलेल्या एकूण वजनाने भागा आणि नंतर {maximum} ने गुणा."],
+  "Multiply each point’s weight by its value. Divide the total earned weight by the total possible weight, then multiply by {maximum}.": ["हर बिंदु के भार को उसके मान से गुणा करें। मिले हुए कुल भार को कुल संभव भार से भाग दें, फिर {maximum} से गुणा करें।", "प्रत्येक मुद्द्याच्या वजनाचा त्याच्या मूल्याशी गुणाकार करा. मिळालेल्या एकूण वजनाला शक्य असलेल्या एकूण वजनाने भागा आणि नंतर {maximum} ने गुणा."],
   "Point values": ["बिंदुओं के मान", "मुद्द्यांची मूल्ये"],
   "Readiness levels": ["तैयारी के स्तर", "सज्जतेच्या पातळ्या"],
   "Deliverable": ["सौंपा जाने वाला काम", "पूर्ण करून द्यायचे काम"],

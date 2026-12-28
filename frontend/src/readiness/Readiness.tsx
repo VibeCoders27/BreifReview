@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { Brief, Point } from '../brief';
-import { translator } from '../i18n';
 import type { Language, MessageKey, Translate } from '../i18n';
+import { useLanguage } from '../language';
 import { CopyButton } from '../ResultSections';
 import type { Readiness } from './calculate';
 import { CATEGORIES, CATEGORY_RULES, LEVELS, POINT_VALUES, SCORE_RULES, VALUE_SCALE } from './rules';
@@ -36,11 +36,11 @@ function Score({ data, t }: { data: Readiness; t: Translate }) {
   </div>;
 }
 
-export function ReadinessSummary({ data, language, onClick }: {
-  data: Readiness; language: Language; onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+export function ReadinessSummary({ data, onClick }: {
+  data: Readiness; onClick: (event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const t = translator(language);
-  return <section className="readiness-summary" lang={language} aria-labelledby="readiness-summary-title">
+  const { t } = useLanguage();
+  return <section className="readiness-summary" aria-labelledby="readiness-summary-title">
     <div>
       <h2 id="readiness-summary-title">{t('Project readiness')}</h2>
       <Score data={data} t={t} />
@@ -50,10 +50,10 @@ export function ReadinessSummary({ data, language, onClick }: {
 }
 
 export function EmptyReadiness({ onBack }: { onBack: () => void }) {
-  const t = translator('en');
+  const { t } = useLanguage();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
-  return <main className="page-shell results" lang="en">
+  return <main className="page-shell results">
     <button type="button" className="back-button" onClick={onBack}>← {t('Back to request')}</button>
     <div className="results-heading"><h1 ref={heading} tabIndex={-1}>{t('Project readiness')}</h1></div>
     <section className="readiness-panel"><p>{t('Analyze a request or open a saved brief to see project readiness.')}</p></section>
@@ -95,10 +95,10 @@ function CalculationDetails({ t, language }: { t: Translate; language: Language 
   </details>;
 }
 
-export function ReadinessDashboard({ brief, data, language, delta, onOpen }: {
-  brief: Brief; data: Readiness; language: Language; delta?: number; onOpen: (target: ReadinessTarget) => void;
+export function ReadinessDashboard({ brief, data, delta, onOpen }: {
+  brief: Brief; data: Readiness; delta?: number; onOpen: (target: ReadinessTarget) => void;
 }) {
-  const t = translator(language);
+  const { language, t } = useLanguage();
   const points = new Map(brief.points.map(point => [point.id, point]));
   const questions = new Map(brief.questions.map(question => [question.id, question]));
   const contradictions = new Map(brief.contradictions.map(conflict => [conflict.id, conflict]));
@@ -112,7 +112,7 @@ export function ReadinessDashboard({ brief, data, language, delta, onOpen }: {
     return { ...action, text, priority: undefined, review: false };
   });
 
-  return <div className="readiness-dashboard" lang={language}>
+  return <div className="readiness-dashboard">
     <div className="readiness-overview">
       <section className="readiness-panel readiness-main-score" aria-labelledby="readiness-score-heading"
         data-level={data.level ?? undefined}>
@@ -172,7 +172,7 @@ export function ReadinessDashboard({ brief, data, language, delta, onOpen }: {
     <section className="readiness-panel" aria-labelledby="readiness-actions-heading">
       <header className="readiness-actions-heading">
         <h2 id="readiness-actions-heading">{t('Next actions')}</h2>
-        {actions.length > 0 && <CopyButton label={t('Copy these questions')} translate={t}
+        {actions.length > 0 && <CopyButton label={t('Copy these questions')}
           text={[t('Client questions'), ...actions.map((action, i) => `${(i + 1).toLocaleString(language)}. ${action.text}`)].join('\n')} />}
       </header>
       {!actions.length ? <p>{t('No follow-up actions found.')}</p> : <ol className="readiness-actions">{actions.map(action =>
