@@ -3,12 +3,15 @@ import { useEffect, useRef, useState } from 'react';
 import { checklistText, needsReview, orderedQuestions, questionsText, quoteDocument, REQUEST_LIMIT } from './brief';
 import type { AnalysisResult, Change, QuoteReference } from './brief';
 import type { ActionState } from './actionState';
-import type { Notice } from './i18n';
+import type { Notice, Translate } from './i18n';
 
 export type PendingEdit = { kind: 'point' | 'question'; id: string; value: string };
 
-export function CopyButton({ label, text, ariaLabel }: { label: string; text: string; ariaLabel?: string }) {
-  const { t } = useLanguage();
+export function CopyButton({ label, text, ariaLabel, translate }: {
+  label: string; text: string; ariaLabel?: string; translate?: Translate;
+}) {
+  const { t: interfaceText } = useLanguage();
+  const t = translate ?? interfaceText;
   const [feedback, setFeedback] = useState<Notice | ''>('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -140,7 +143,7 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
         </div>
       </section>
 
-      <section id="questions" className="work-section" aria-labelledby="questions-title">
+      <section id="questions" className="work-section readiness-jump-target" aria-labelledby="questions-title" tabIndex={-1}>
         <header className="work-heading">
           <div>
             <h2 id="questions-title">{t("Client questions")}</h2>
@@ -153,7 +156,7 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
           {questions.map(question => {
             const isEditing = edit?.kind === 'question' && edit.id === question.id;
             return (
-              <article key={question.id} className="question-row">
+              <article key={question.id} id={`question-${question.id}`} className="question-row readiness-jump-target" tabIndex={-1}>
                 <div className="question-meta">
                   <span className="priority-label">{t('Priority {number}', { number: question.priority })}</span>
                   {needsReview(brief, question.pointId, questionReviewIds, question.id) && <ReviewLabel />}
@@ -207,7 +210,7 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
                     : <blockquote key={index}>“{quote}”</blockquote>;
                 })}
               </div>
-              <div className="contradiction-question">
+              <div className="contradiction-question readiness-jump-target" id={`contradiction-${contradiction.id}`} tabIndex={-1}>
                 <strong>{t("Question to ask")}</strong>
                 <p>{contradiction.question}</p>
               </div>
@@ -222,6 +225,7 @@ export function ResultSections({ result, actionState, busy, onToggle, edit, onEd
 export interface UpdateSummary {
   changes: Change[];
   addedPointIds: string[];
+  readinessDelta?: number;
 }
 
 export function ReplyForm({ result, reply, onChange, onSubmit, busy, hasDrafts, error, summary }: {

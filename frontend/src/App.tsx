@@ -1,5 +1,5 @@
 import { useLanguage } from './language';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
   analysisInput, briefText, displayPointValue, evidenceDocuments, pointValue, quoteDocument, quoteRange,
@@ -23,10 +23,13 @@ import { Projects, History, friendly, dateLabel } from './ProjectScreens';
 import { SourceIntake } from './SourceIntake';
 import { LanguageMenu } from './LanguageMenu';
 import { useConfirmation } from './Confirmation';
-import { errorNotice, isLanguage } from './i18n';
+import { errorNotice, isLanguage, translator } from './i18n';
 import type { MessageKey, Notice } from './i18n';
+import { calculateReadiness } from './readiness/calculate';
+import { EmptyReadiness, ReadinessDashboard, ReadinessSummary } from './readiness/Readiness';
+import type { ReadinessTarget } from './readiness/Readiness';
 
-type ResultsView = 'brief' | 'action-plan';
+type ResultsView = 'brief' | 'action-plan' | 'readiness';
 type Screen = 'request' | ResultsView;
 type Drafts = Record<PendingEdit['kind'], PendingEdit | null>;
 type IntakeDraft = { request: string; sources: Source[]; paste: string };
@@ -34,6 +37,7 @@ type IntakeDraft = { request: string; sources: Source[]; paste: string };
 function screenFromLocation(): Screen {
   if (window.location.hash === '#brief') return 'brief';
   if (window.location.hash === '#action-plan') return 'action-plan';
+  if (window.location.hash === '#readiness') return 'readiness';
   return 'request';
 }
 
@@ -104,7 +108,7 @@ function PointRow({ point, sourceName, selected, onSelect, edit, busy, onEdit, o
 }
 
 function Results({ result, view, onNavigate, actionState, busy, replyPanel, onToggle, onBriefChange,
-  onQuestionChange, drafts, onDraftChange, onBack, readOnly = false }: {
+  onQuestionChange, drafts, onDraftChange, onBack, readinessDelta, readOnly = false }: {
   readOnly?: boolean;
   result: AnalysisResult;
   view: ResultsView;
@@ -118,10 +122,12 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   drafts: Drafts;
   onDraftChange: (kind: PendingEdit['kind'], edit: PendingEdit | null) => void;
   onBack: () => void;
+  readinessDelta?: number;
 }) {
   const { t, language } = useLanguage();
   const { brief } = result;
-  const [selection, setSelection] = useState<{ pointId: string } | (QuoteReference & { quote: string }) | null>(null);
+  const [selection, setSelection] = useState<{ pointId: string; focus?: boolean } | (QuoteReference & { quote: string }) | null>(null);
+  const [actionTarget, setActionTarget] = useState<ReadinessTarget | null>(null);
   const [activeDocument, setActiveDocument] = useState('request');
   const markRef = useRef<HTMLElement>(null);
   const sourceRef = useRef<HTMLElement>(null);
@@ -133,6 +139,9 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   const range = quoteRange(brief, selectedQuote ?? selected, t);
   const hasSources = !!brief.sources?.length;
   const briefLanguage = brief.outputLanguage ?? 'en';
+  const readinessLanguage = isLanguage(briefLanguage) ? briefLanguage : 'en';
+  const readinessT = translator(readinessLanguage);
+  const readiness = useMemo(() => calculateReadiness(brief, actionState), [brief, actionState]);
   const names = { en: 'English', hi: 'Hindi', mr: 'Marathi' } as const;
   const documents = evidenceDocuments(brief, t);
   const displayed = documents.find(document => document.key === (range?.key ?? activeDocument)) ?? documents[0];
@@ -185,6 +194,15 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   }, []);
 
   useEffect(() => {
+    if (view === 'readiness') headingRef.current?.focus({ preventScroll: true });
+    if (view !== 'action-plan' || !actionTarget) return;
+    const target = document.getElementById(actionTarget.kind === 'questions' ? 'questions' : `${actionTarget.kind}-${actionTarget.id}`);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    setActionTarget(null);
+  }, [actionTarget, view]);
+
+  useEffect(() => {
     if (savedPointId.current) {
       document.getElementById(`point-${savedPointId.current}`)?.querySelector('button')?.focus();
       savedPointId.current = null;
@@ -202,6 +220,12 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   useEffect(() => {
     if (!selection || view !== 'brief') return;
     if (selectedQuote) (markRef.current ?? sourceRef.current)?.focus({ preventScroll: true });
+    if ('pointId' in selection && selection.focus) {
+      const target = markRef.current ?? document.getElementById(`point-${selection.pointId}`)?.querySelector('button');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+      return;
+    }
     scrollToEvidence();
   }, [selection]);
 
@@ -220,9 +244,20 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
     setActiveDocument(key);
   }
 
+  function openReadinessTarget(target: ReadinessTarget) {
+    if (target.kind === 'point') {
+      setSelection({ pointId: target.id, focus: true });
+      onNavigate('brief');
+    } else {
+      setActionTarget(target);
+      onNavigate('action-plan');
+    }
+  }
+
   function evidenceText(text: string, key: string) {
     return range && range.key === key
-      ? <>{range.before}<mark ref={markRef} tabIndex={selectedQuote ? -1 : undefined}>{range.quote}</mark>{range.after}</>
+      ? <>{range.before}<mark ref={markRef}
+        tabIndex={selectedQuote || (selection && 'pointId' in selection && selection.focus) ? -1 : undefined}>{range.quote}</mark>{range.after}</>
       : text;
   }
 
@@ -240,15 +275,21 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
           onClick={event => followTab(event, 'brief')}>{t("Brief")}</a>
         <a href="#action-plan" aria-current={view === 'action-plan' ? 'page' : undefined}
           onClick={event => followTab(event, 'action-plan')}>{t("Action plan")}</a>
+        <a href="#readiness" lang={readinessLanguage} aria-current={view === 'readiness' ? 'page' : undefined}
+          onClick={event => followTab(event, 'readiness')}>{readinessT('Readiness')}</a>
       </div>
     </nav>
     <main className="results page-shell">
       <button type="button" className="back-button" onClick={onBack}>← {t(readOnly ? 'Back to history' : 'Back to request')}</button>
       <div className="results-heading">
         <div>
-          <h1 ref={headingRef} tabIndex={-1}>{t(view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.')}</h1>
-          <p>{t(view === 'brief' ? "Review each point and trace the details back to the client's words."
-            : 'Track deliverables, prepare questions and review contradictions.')}</p>
+          <h1 ref={headingRef} tabIndex={-1} lang={view === 'readiness' ? readinessLanguage : undefined}>
+            {view === 'readiness' ? readinessT('Project readiness') : t(view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.')}
+          </h1>
+          <p lang={view === 'readiness' ? readinessLanguage : undefined}>{view === 'readiness'
+            ? readinessT('See what is confirmed, what could block work, and what to ask next.')
+            : t(view === 'brief' ? "Review each point and trace the details back to the client's words."
+              : 'Track deliverables, prepare questions and review contradictions.')}</p>
         </div>
         {view === 'brief' && <span className="total-points">{t(brief.points.length === 1 ? '{count} point' : '{count} points', { count: brief.points.length })}</span>}
       </div>
@@ -259,6 +300,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         : t('This brief stays in its original language.')}</p>}
 
       <div hidden={view !== 'brief'}>
+      <ReadinessSummary data={readiness} language={readinessLanguage} onClick={event => followTab(event, 'readiness')} />
       {brief.contradictions.length > 0 && (
         <a className="action-plan-link" href="#action-plan"
           onClick={event => followTab(event, 'action-plan')}>{t('Action plan')} →</a>
@@ -337,7 +379,8 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         onSave={() => saveEdit('question')} onCancel={() => onDraftChange('question', null)}
         onRemoveQuestion={id => onQuestionChange(id, null)} onSelectQuote={selectQuote} />
       </div>
-      {replyPanel}
+      {view === 'readiness' ? <ReadinessDashboard brief={brief} data={readiness} language={readinessLanguage}
+        delta={readinessDelta} onOpen={openReadinessTarget} /> : replyPanel}
     </main>
     </>
   );
@@ -392,7 +435,7 @@ function Workspace({ user }: { user: Account | null }) {
   const nextSourceId = useRef(1);
   const [intakeBaseline, setIntakeBaseline] = useState<Pick<IntakeDraft, 'request' | 'sources'>>({ request: '', sources: [] });
   const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [screen, setScreen] = useState<Screen>('request');
+  const [screen, setScreen] = useState<Screen>(() => screenFromLocation() === 'readiness' ? 'readiness' : 'request');
   const [actionState, setActionState] = useState<ActionState>(emptyActionState);
   const [drafts, setDrafts] = useState<Drafts>({ point: null, question: null });
   const [hasEdits, setHasEdits] = useState(false);
@@ -539,8 +582,8 @@ function Workspace({ user }: { user: Account | null }) {
   useEffect(() => {
     const previous = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
-    // A refreshed page starts at the request screen until a brief is analyzed.
-    if (screenFromLocation() !== 'request') {
+    // Readiness has an empty view. The other result tabs require an open brief.
+    if (screenFromLocation() !== 'request' && screenFromLocation() !== 'readiness') {
       window.history.replaceState(null, '', screenUrl('request'));
     }
     function handlePopState() {
@@ -602,10 +645,13 @@ function Workspace({ user }: { user: Account | null }) {
       const updated = await updateRequest(result.brief, reply);
       if (!alive.current) return;
       const reconciled = reconcileActionPlan(result.brief, updated.brief, actionState);
+      const beforeScore = calculateReadiness(result.brief, actionState).score;
+      const afterScore = calculateReadiness(reconciled.brief, reconciled.state).score;
       setResult({ brief: reconciled.brief });
       setActionState(reconciled.state);
       setSummary({
         changes: updated.changes,
+        readinessDelta: beforeScore !== null && afterScore !== null ? afterScore - beforeScore : undefined,
         addedPointIds: updated.brief.points.filter(point => !result.brief.points.some(old => old.id === point.id))
           .map(point => point.id),
       });
@@ -715,13 +761,15 @@ function Workspace({ user }: { user: Account | null }) {
           persist(conflict.newest.project, conflict.data, !!preview))}>{t("Save my version")}</button>
       </section>}
       {(preview || result) && (screen !== 'request' || preview) ? <Results result={preview ? { brief: preview.brief } : result!}
-        readOnly={!!preview} view={screen === 'action-plan' ? screen : 'brief'} onNavigate={navigate}
+        readOnly={!!preview} view={screen === 'request' ? 'brief' : screen} onNavigate={navigate}
+        readinessDelta={preview ? undefined : summary?.readinessDelta}
         actionState={preview?.actionState ?? actionState} busy={busy || !!preview || !!conflict} onToggle={toggleChecklist} onBriefChange={updateBrief}
         onQuestionChange={changeQuestion}
         replyPanel={preview || conflict ? null : <ReplyForm result={result!} reply={reply} onChange={value => { setReply(value); setReplyError(''); }}
           onSubmit={() => void runUpdate()} busy={busy} hasDrafts={!!(drafts.point || drafts.question)}
           error={replyError} summary={summary} />}
-        drafts={preview ? { point: null, question: null } : drafts} onDraftChange={changeDraft} onBack={() => preview ? setPanel('history') : navigate('request')} /> : (
+        drafts={preview ? { point: null, question: null } : drafts} onDraftChange={changeDraft} onBack={() => preview ? setPanel('history') : navigate('request')} />
+        : screen === 'readiness' ? <EmptyReadiness onBack={() => navigate('request')} /> : (
         <main className="intake page-shell">
           <div className="intro">
             <div className="intro-rule" aria-hidden="true" />
@@ -768,6 +816,8 @@ function Workspace({ user }: { user: Account | null }) {
               <button className="primary-button" type="submit" aria-describedby="combined-count" disabled={!canAnalyze || busy}>
                 {t(operation === 'analyze' ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze')} <span aria-hidden="true">→</span>
               </button>
+              {!result && <button type="button" className="small-button readiness-intake-link" disabled={busy}
+                onClick={() => navigate('readiness')}>{t('Readiness')}</button>}
             </div>
             {result && <button type="button" className="back-button resume-button" disabled={reading}
               onClick={() => navigate('brief')}>{t('Return to current brief')} →</button>}
