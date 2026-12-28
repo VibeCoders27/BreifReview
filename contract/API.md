@@ -2,6 +2,14 @@
 
 All request and response bodies use JSON (`application/json`).
 
+## GET /health
+
+Checks that the API is running. No sign-in is required. Returns HTTP 200 with this JSON body.
+
+```json
+{"status": "ok"}
+```
+
 ## POST /analyze
 
 Analyze a client's project request.
@@ -29,7 +37,45 @@ Successful response (HTTP 200):
 }
 ```
 
-The [sample response](sample.json) contains an example brief with an empty reply history.
+The [single-request sample](sample.json) shows this response format. The [multi-source sample](sample-multisource.json) shows the response when `sources` is supplied.
+
+### Analyzing multiple sources
+
+The browser reads documents and emails locally and sends extracted text in JSON. The back end receives text and source metadata only. No file bytes, attachments, or multipart uploads are sent to `/analyze`.
+
+`sources` is an optional ordered array of [Source](#source) objects. Send a non-blank `request`, a non-empty `sources` array, or both. An empty `sources` array is equivalent to omitting it. If `request` is supplied, it must still be a non-blank string. When both are supplied, the analysis uses `request` as additional evidence alongside the listed sources.
+
+```json
+{
+  "sources": [
+    {
+      "id": "email-1",
+      "name": "Kickoff email",
+      "kind": "email",
+      "text": "Please build a website for our bakery.\nLaunch on 12 June."
+    },
+    {
+      "id": "chat-1",
+      "name": "Hindi chat message",
+      "kind": "text",
+      "text": "नमस्ते 👋\nवेबसाइट 19 जून को लॉन्च करें।\nमेन्यू में कीमतें दिखाएँ।"
+    }
+  ],
+  "outputLanguage": "en"
+}
+```
+
+The brief preserves the source list in submission order with each source's ID, name, kind, and text. `originalRequest` is the exact `request` string if supplied. For a sources-only request, `originalRequest` is the exact text of the first source, so the field remains a usable string for existing readers. In that case it is a copy for display. Evidence from a listed source uses `quoteSource: "source"` and its `sourceId`, including evidence from the first source. The server does not concatenate the texts or analyze the display copy as additional evidence.
+
+### Choosing the brief language
+
+`outputLanguage` is optional and defaults to `en`. Use a lowercase two-letter ISO 639-1 code such as `en` or `hi`. An explicitly supplied invalid code, including null or an empty string, returns `INVALID_OUTPUT_LANGUAGE`.
+
+Client text can be in any language, including a mix of languages in one source. Generate point titles and supported values, checklist text, question text, and contradiction explanations and questions in `outputLanguage`. Copy every evidence quote verbatim in its original language. Preserve the submitted source text and reply text exactly.
+
+The stored `status` and `category` enum values and the unresolved value `To be confirmed` stay in English for every output language. The front end translates those labels for display. Preserve manually edited content as supplied by the user.
+
+An analysis with a non-empty `sources` array or an explicit `outputLanguage` returns both fields in the brief, using `[]` and `en` where applicable. A legacy analysis with only `request` retains the existing response shape and uses English.
 
 ## POST /update
 
@@ -75,16 +121,29 @@ Successful response (HTTP 200):
 
 The original request stays the same. Append the submitted reply exactly as received to the end of `replies` on every successful update, preserving all earlier replies in order. If a point has `editedByUser: true`, preserve the entire point during updates. Update the remaining points using evidence from the reply and keep their IDs stable. Refresh the checklist, questions and contradictions to reflect the updated brief. Report changed point values in `changes`; if no values changed, return an empty list.
 
+Keep the brief's `sources` and `outputLanguage` as supplied. A reply may be in a different language from the brief or earlier replies. Interpret it in its original language and generate updated brief text using the brief's `outputLanguage`. A brief without that field uses `en`. Quotes from the reply reference the exact appended reply, and quotes retained from earlier sources keep their existing references. An update to a legacy brief can continue to omit the new fields.
+
 ## Brief object
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| originalRequest | string | Original client request, preserved exactly |
+| originalRequest | string | Exact `request` if supplied, otherwise the first source's exact text |
+| sources | Source[] (optional) | Ordered evidence sources submitted to `/analyze`. An omitted field is treated as `[]`. |
+| outputLanguage | string (optional) | Language code for generated brief text. An omitted field is treated as `en`. |
 | replies | string[] | Every client reply in submission order, starting empty in `/analyze` |
 | points | Point[] | Extracted and unresolved project information |
 | checklist | ChecklistItem[] | Action items linked to confirmed points only |
 | questions | Question[] | Questions to clarify the brief |
 | contradictions | Contradiction[] | Conflicting statements requiring clarification |
+
+### Source
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| id | string | Non-blank, case-sensitive identifier supplied by the front end and unique within the list |
+| name | string | Non-blank label identifying the source to the user |
+| kind | string | `pasted`, `pdf`, `docx`, `email`, or `text` |
+| text | string | Non-blank extracted or pasted text preserved exactly as submitted |
 
 ### Point
 
@@ -99,7 +158,8 @@ The original request stays the same. Append the submitted reply exactly as recei
 | quoteStart | integer or null | Start position of the quote |
 | quoteEnd | integer or null | End position of the quote (exclusive) |
 | isVagueTerm | boolean | Whether the quoted wording includes a vague term |
-| quoteSource | string or null | `request`, `reply`, or null when missing |
+| quoteSource | string or null | `request`, `reply`, `source` for a listed source, or null when missing |
+| sourceId | string or null (optional for legacy points) | ID of the source in `brief.sources` when `quoteSource` is `source`. Null for other quote sources. |
 | replyIndex | integer or null | Zero-based index of the reply containing the quote, or null for other quote sources |
 | editedByUser | boolean | Whether a user has manually edited this point |
 
@@ -127,14 +187,17 @@ The original request stays the same. Append the submitted reply exactly as recei
 | id | string | Unique contradiction ID |
 | explanation | string | Description of the conflicting requirements |
 | quotes | string[] | Exact client wording that demonstrates the conflict |
+| quoteReferences | QuoteReference[] (optional) | Evidence locations in the same order as `quotes`. Required if any quote comes from a listed source. |
 | pointIds | string[] | IDs of the affected points |
 | question | string | Question that would resolve the conflict |
+
+A `QuoteReference` contains `quoteSource`, `sourceId`, `replyIndex`, `quoteStart`, and `quoteEnd`, with the same rules as for a point with evidence. When `quoteReferences` is present, it has one entry per quote, and each quote must match its referenced slice. A contradiction can reference two different source IDs in the same brief, or combine a listed source with a request or reply. Legacy contradictions may continue to provide `quotes` and `pointIds` alone.
 
 ## Evidence and status rules
 
 - `confirmed`: The client explicitly supplied the detail and it is sufficiently clear and consistent.
 - `unclear`: The client mentioned the detail, but its meaning is vague, ambiguous or contradicted. Use `To be confirmed` for unresolved values and keep the exact evidence quote.
-- `missing`: The client supplied no evidence for the detail. Set `value` to `To be confirmed` and `quote`, `quoteStart`, `quoteEnd`, `quoteSource` and `replyIndex` to null.
+- `missing`: The client supplied no evidence for the detail. Set `value` to `To be confirmed` and `quote`, `quoteStart`, `quoteEnd`, `quoteSource`, `sourceId` and `replyIndex` to null. A legacy point may omit `sourceId`.
 - Checklist items may reference confirmed points only. Ask questions about unclear or missing points and record conflicts in `contradictions`.
 - Never convert an assumption into a confirmed detail. Preserve user edits as manual input.
 - Initially, every point has `editedByUser: false`. Client wording such as "ASAP" or "simple" may require clarification and should be marked `isVagueTerm: true`.
@@ -144,16 +207,29 @@ The original request stays the same. Append the submitted reply exactly as recei
 
 Positions are zero-based Unicode code-point offsets. The start is inclusive and the end is exclusive. The exact quote must equal the slice of the source from `quoteStart` through (but excluding) `quoteEnd`.
 
-- When `quoteSource` is `request`, use `originalRequest` as the source and set `replyIndex` to null.
-- When `quoteSource` is `reply`, use `replies[replyIndex]` as the source. `replyIndex` must be an integer between zero and the last index of `replies`. When a point receives new evidence in `/update`, set `replyIndex` to the index of the appended reply. Preserve existing evidence and its index when keeping a point from an earlier update.
-- When `quoteSource` is null, set `replyIndex` to null.
+- When `quoteSource` is `request`, use `originalRequest` and set `sourceId` and `replyIndex` to null.
+- When `quoteSource` is `reply`, use `replies[replyIndex]` and set `sourceId` to null. `replyIndex` must be an integer between zero and the last index of `replies`. When a point receives new evidence from the reply in `/update`, set `replyIndex` to the index of the appended reply. Preserve existing evidence and its index when keeping a point from an earlier update.
+- When `quoteSource` is `source`, `sourceId` must match exactly one entry in `brief.sources`. Use that entry's `text` and set `replyIndex` to null.
+- When `quoteSource` is null, set `sourceId` and `replyIndex` to null.
 - Preserve the original source text, including whitespace and punctuation. In Python, use string slicing. In JavaScript/TypeScript, use `Array.from(source).slice(start, end).join("")` to handle Unicode consistently.
+
+For each non-null quote, require `0 <= quoteStart < quoteEnd`. The end may be at most the selected text's length in Unicode code points. Include `sourceId` on every generated point in a brief that uses either new field. Legacy points without `sourceId` are read as having null `sourceId` and keep using the existing `request` and `reply` references.
 
 All point references in the checklist, questions and contradictions must resolve to points in the brief.
 
 ## Limits and errors
 
-Both `request` and `reply` are required, non-empty strings of at most 5,000 Unicode characters each.
+Count the Unicode code points of the exact submitted text, including whitespace.
+
+| Input | Limit |
+| --- | --- |
+| `/analyze` `request`, when supplied | 5,000 characters |
+| `/analyze` `sources` | 5 sources |
+| Each source's `text` | 10,000 characters |
+| Combined `/analyze` text | 25,000 characters across `request` (if supplied) and all `sources[*].text` |
+| `/update` `reply` | Required non-blank string, at most 5,000 characters |
+
+If any of these limits is exceeded, reject the input with `TEXT_TOO_LONG`. Never truncate text or drop sources. The first-source display copy in a sources-only brief does not count again. The combined limit applies to the initial analysis input. Replies keep their existing per-reply limit.
 
 Both endpoints use the same error response shape:
 
@@ -168,8 +244,9 @@ Both endpoints use the same error response shape:
 
 | HTTP status | Error code | Meaning |
 | --- | --- | --- |
-| 400 | INVALID_INPUT | Missing, blank or invalid input, including an invalid brief |
-| 400 | TEXT_TOO_LONG | Request or reply exceeds 5,000 characters |
+| 400 | INVALID_INPUT | Missing, blank or invalid input, including duplicate source IDs, invalid source kinds, and invalid evidence references in a submitted brief |
+| 400 | TEXT_TOO_LONG | The source count, per-text size, or combined analysis text exceeds its limit |
+| 400 | INVALID_OUTPUT_LANGUAGE | The `outputLanguage` supplied to `/analyze` is not a valid lowercase ISO 639-1 code |
 | 429 | RATE_LIMITED | Too many requests; wait for the `Retry-After` interval before retrying |
 | 500 | ANALYSIS_FAILED | The server could not complete the operation |
 
@@ -199,7 +276,7 @@ Every project and version endpoint below requires a signed-in account. A missing
 
 ### Analysis and update flow with a project
 
-`POST /analyze` and `POST /update` keep their existing request and response bodies. They perform analysis only, with no project ID or automatic database write.
+`POST /analyze` and `POST /update` accept the legacy payloads and the optional fields described above. They perform analysis only, with no project ID or automatic database write.
 
 - A signed-in user can select a project, analyze a request, and save the result using `PUT /projects/{projectId}/brief`.
 - For each client reply, the front end sends the current `brief` and `reply` to `POST /update`, exactly as before. It reconciles checklist ticks and question edits with the returned brief, then saves the complete updated snapshot separately using the project save endpoint.
@@ -231,14 +308,16 @@ Project names must contain 1–120 characters after trimming whitespace. Client 
 | id | string | Unique version ID |
 | versionNumber | positive integer | Sequential number within the project, starting at 1 |
 | createdAt | string | When this snapshot was saved |
-| brief | Brief | Complete existing brief, including client replies, edited point values and the current questions |
+| brief | Brief | Complete brief, including sources and language when present, evidence references, client replies, edited point values, and the current questions |
 | actionState | ActionState | Saved checklist and question state |
 
 Every version is an immutable snapshot. The project's current brief is its version referenced by `currentVersionId`. Saving a new version switches this reference while earlier versions remain available.
 
+Save `sources` with their exact text and original order, `outputLanguage`, each point's `sourceId`, and contradiction `quoteReferences` inside `brief` when present. Opening or restoring a version uses that snapshot's own text, language, and evidence references. Older versions load with their original payload and offsets. A reader treats missing `sources` as `[]`, missing `outputLanguage` as `en`, and missing point `sourceId` as null. Loading an old version applies these defaults in memory without rewriting stored data, inventing source IDs, or translating existing text. A reader can round-trip the legacy payload through update, save, or restore without adding the optional fields.
+
 ### ActionState
 
-The existing `Brief` object remains unchanged. The following state is saved alongside it because it is managed by the front end.
+The front end manages the following state, which is saved alongside the brief.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -360,7 +439,7 @@ Request body (shape shown with empty lists):
 }
 ```
 
-`baseVersionId` is the current version ID the front end last loaded or saved. It is required and null when the front end last saw a project with no saved version. The back end validates the brief using the existing contract, including quoted evidence and point references. It accepts user-edited point values and preserves them as submitted.
+`baseVersionId` is the current version ID the front end last loaded or saved. It is required and null when the front end last saw a project with no saved version. The back end validates the brief, including quoted evidence against its referenced text and point references. It accepts user-edited point values and preserves them as submitted.
 
 Successful response (HTTP 200): `{ "project": Project, "currentBrief": SavedBriefVersion }`.
 
