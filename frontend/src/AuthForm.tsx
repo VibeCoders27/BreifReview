@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { authenticate, AuthMessage, demoEmail, emptyProfile, sampleMode } from './auth';
 import { ProfileFields } from './ProfileForm';
+import { CopyButton } from './ResultSections';
+
+const EVALUATOR_DEMO_CREDENTIALS = {
+  email: 'demo@briefreview.app',
+  password: 'BriefReview',
+};
 
 function EyeButton({ visible, field, toggle }: { visible: boolean; field: string; toggle: () => void }) {
   return <button type="button" className="text-button eye-button" aria-label={(visible ? 'Hide ' : 'Show ') + field}
@@ -98,6 +104,30 @@ export function AuthForm({ onClose, expired, needsLogin, allowAccount }: {
             {working ? 'Please wait…' : register ? 'Create account' : 'Sign in'} <span aria-hidden="true">→</span>
           </button>
         </form>
+        {!sampleMode && !register && <section className="auth-demo" aria-labelledby="auth-demo-title">
+          <h3 id="auth-demo-title">Demo account for evaluators</h3>
+          <dl>
+            <dt>Email</dt>
+            <dd>
+              <span>{EVALUATOR_DEMO_CREDENTIALS.email}</span>
+              <CopyButton label="Copy" ariaLabel="Copy demo email" text={EVALUATOR_DEMO_CREDENTIALS.email} />
+            </dd>
+            <dt>Password</dt>
+            <dd>
+              <span>{EVALUATOR_DEMO_CREDENTIALS.password}</span>
+              <CopyButton label="Copy" ariaLabel="Copy demo password" text={EVALUATOR_DEMO_CREDENTIALS.password} />
+            </dd>
+          </dl>
+          <button type="button" className="small-button" disabled={working} onClick={() => {
+            setEmail(EVALUATOR_DEMO_CREDENTIALS.email);
+            setPassword(EVALUATOR_DEMO_CREDENTIALS.password);
+            setVisible(false);
+            setError('');
+            setNotice('Demo details filled in. Choose Sign in to continue.');
+            submitButton.current?.focus();
+          }}>Fill demo login</button>
+          <small>Shared demo account. Please don't enter private information.</small>
+        </section>}
         {sampleMode && !register && <div className="auth-sample">
           <button className="text-button" disabled={working} onClick={() => {
             setEmail(demoEmail); setPassword('sample-bakery'); setVisible(false); setError('');

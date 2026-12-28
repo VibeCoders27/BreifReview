@@ -5,7 +5,7 @@ import type { ActionState } from './actionState';
 
 export type PendingEdit = { kind: 'point' | 'question'; id: string; value: string };
 
-export function CopyButton({ label, text }: { label: string; text: string }) {
+export function CopyButton({ label, text, ariaLabel }: { label: string; text: string; ariaLabel?: string }) {
   const [feedback, setFeedback] = useState('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -40,7 +40,7 @@ export function CopyButton({ label, text }: { label: string; text: string }) {
 
   return (
     <div className="copy-control">
-      <button className="small-button" type="button" onClick={() => void copy()}>
+      <button className="small-button" type="button" aria-label={ariaLabel} onClick={() => void copy()}>
         {label}
       </button>
       <span className="copy-feedback" role="status">{feedback}</span>

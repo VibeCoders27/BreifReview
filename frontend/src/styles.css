@@ -651,6 +651,15 @@ h1 { font-family: var(--serif); font-weight: 400; letter-spacing: -.055em; margi
 .auth-form [role=status]:not(:empty), .auth-error { margin: 14px 0 0; padding: 10px 12px; line-height: 1.5; background: #eaf0e5; border-left: 3px solid var(--green); }
 .auth-error { color: #76382c; background: #f9ece4; border-color: var(--red); }
 .auth-desk small, .auth-caption { display: block; color: #515f55; font-size: .83rem; line-height: 1.5; }
+.auth-demo { margin-top: 16px; padding: 14px 12px; border-left: 3px solid var(--green); background: #eaf0e5; }
+.auth-demo h3 { margin: 0; color: var(--green); font: bold 1.15rem/1.2 var(--serif); }
+.auth-demo dl { margin: 12px 0; font-size: .9rem; }
+.auth-demo dt { font-weight: 650; }
+.auth-demo dd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; margin: 0 0 4px; }
+.auth-demo dd > span { padding-block: 8px; overflow-wrap: anywhere; }
+.auth-demo .small-button { min-height: 44px; }
+.auth-demo .copy-control .small-button { min-width: 44px; padding-inline: 8px; }
+.auth-demo small { margin-top: 8px; }
 .auth-sample { margin-top: 16px; padding: 4px 12px 10px; border-left: 3px solid #ac9865; background: #f4efdf; }
 .eye-button { display: grid; place-content: center; }
 .projects-heading { display: flex; gap: 1rem; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 2rem; }
