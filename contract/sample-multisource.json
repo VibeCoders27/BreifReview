@@ -1,0 +1,152 @@
+{
+  "brief": {
+    "originalRequest": "Please build a website for our bakery.\nLaunch on 12 June.",
+    "sources": [
+      {
+        "id": "email-1",
+        "name": "Kickoff email",
+        "kind": "email",
+        "text": "Please build a website for our bakery.\nLaunch on 12 June."
+      },
+      {
+        "id": "chat-1",
+        "name": "Hindi chat message",
+        "kind": "text",
+        "text": "नमस्ते 👋\nवेबसाइट 19 जून को लॉन्च करें।\nमेन्यू में कीमतें दिखाएँ।"
+      }
+    ],
+    "outputLanguage": "en",
+    "replies": [],
+    "points": [
+      {
+        "id": "p1",
+        "category": "deliverable",
+        "title": "Bakery website",
+        "value": "A website for the bakery",
+        "status": "confirmed",
+        "quote": "website for our bakery",
+        "quoteStart": 15,
+        "quoteEnd": 37,
+        "isVagueTerm": false,
+        "quoteSource": "source",
+        "sourceId": "email-1",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p2",
+        "category": "date",
+        "title": "Launch date in email",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "Launch on 12 June.",
+        "quoteStart": 39,
+        "quoteEnd": 57,
+        "isVagueTerm": false,
+        "quoteSource": "source",
+        "sourceId": "email-1",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p3",
+        "category": "date",
+        "title": "Launch date in chat",
+        "value": "To be confirmed",
+        "status": "unclear",
+        "quote": "वेबसाइट 19 जून को लॉन्च करें।",
+        "quoteStart": 9,
+        "quoteEnd": 38,
+        "isVagueTerm": false,
+        "quoteSource": "source",
+        "sourceId": "chat-1",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p4",
+        "category": "feature",
+        "title": "Menu prices",
+        "value": "Show prices on the menu",
+        "status": "confirmed",
+        "quote": "मेन्यू में कीमतें दिखाएँ।",
+        "quoteStart": 39,
+        "quoteEnd": 64,
+        "isVagueTerm": false,
+        "quoteSource": "source",
+        "sourceId": "chat-1",
+        "replyIndex": null,
+        "editedByUser": false
+      },
+      {
+        "id": "p5",
+        "category": "budget",
+        "title": "Project budget",
+        "value": "To be confirmed",
+        "status": "missing",
+        "quote": null,
+        "quoteStart": null,
+        "quoteEnd": null,
+        "isVagueTerm": false,
+        "quoteSource": null,
+        "sourceId": null,
+        "replyIndex": null,
+        "editedByUser": false
+      }
+    ],
+    "checklist": [
+      {
+        "id": "c1",
+        "text": "Build a website for the bakery.",
+        "pointId": "p1"
+      },
+      {
+        "id": "c2",
+        "text": "Show prices on the bakery menu.",
+        "pointId": "p4"
+      }
+    ],
+    "questions": [
+      {
+        "id": "q1",
+        "text": "Should the website launch on 12 June or 19 June?",
+        "pointId": "p2",
+        "priority": 1
+      },
+      {
+        "id": "q2",
+        "text": "What is your budget for the website?",
+        "pointId": "p5",
+        "priority": 2
+      }
+    ],
+    "contradictions": [
+      {
+        "id": "x1",
+        "explanation": "The email specifies a 12 June launch. The chat specifies 19 June.",
+        "quotes": [
+          "Launch on 12 June.",
+          "वेबसाइट 19 जून को लॉन्च करें।"
+        ],
+        "quoteReferences": [
+          {
+            "quoteSource": "source",
+            "sourceId": "email-1",
+            "replyIndex": null,
+            "quoteStart": 39,
+            "quoteEnd": 57
+          },
+          {
+            "quoteSource": "source",
+            "sourceId": "chat-1",
+            "replyIndex": null,
+            "quoteStart": 9,
+            "quoteEnd": 38
+          }
+        ],
+        "pointIds": ["p2", "p3"],
+        "question": "Should the website launch on 12 June or 19 June?"
+      }
+    ]
+  }
+}
