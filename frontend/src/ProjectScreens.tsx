@@ -11,7 +11,9 @@ export function friendly(error: unknown) {
   return errorNotice(error, 'Could not complete the request. Please retry.');
 }
 export function dateLabel(date: string, language: Language) {
-  return new Date(date).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(date).toLocaleString(language, {
+    dateStyle: 'medium', timeStyle: 'short', hourCycle: language === 'en' ? undefined : 'h23',
+  });
 }
 export function Projects({ pendingRequest, pendingSourceCount, busy, choose, confirm }: {
   pendingRequest: string; pendingSourceCount: number; busy: boolean; choose: (p: Project) => void; confirm: AskConfirmation;

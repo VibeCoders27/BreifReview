@@ -3,15 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 import { checklistText, needsReview, orderedQuestions, questionsText, quoteDocument, REQUEST_LIMIT } from './brief';
 import type { AnalysisResult, Change, QuoteReference } from './brief';
 import type { ActionState } from './actionState';
-import type { Notice, Translate } from './i18n';
+import type { Notice } from './i18n';
 
 export type PendingEdit = { kind: 'point' | 'question'; id: string; value: string };
 
-export function CopyButton({ label, text, ariaLabel, translate }: {
-  label: string; text: string; ariaLabel?: string; translate?: Translate;
+export function CopyButton({ label, text, ariaLabel }: {
+  label: string; text: string; ariaLabel?: string;
 }) {
-  const { t: interfaceText } = useLanguage();
-  const t = translate ?? interfaceText;
+  const { t } = useLanguage();
   const [feedback, setFeedback] = useState<Notice | ''>('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

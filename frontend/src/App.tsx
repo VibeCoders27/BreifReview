@@ -23,7 +23,7 @@ import { Projects, History, friendly, dateLabel } from './ProjectScreens';
 import { SourceIntake } from './SourceIntake';
 import { LanguageMenu } from './LanguageMenu';
 import { useConfirmation } from './Confirmation';
-import { errorNotice, isLanguage, translator } from './i18n';
+import { errorNotice, isLanguage } from './i18n';
 import type { MessageKey, Notice } from './i18n';
 import { calculateReadiness } from './readiness/calculate';
 import { EmptyReadiness, ReadinessDashboard, ReadinessSummary } from './readiness/Readiness';
@@ -139,8 +139,6 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   const range = quoteRange(brief, selectedQuote ?? selected, t);
   const hasSources = !!brief.sources?.length;
   const briefLanguage = brief.outputLanguage ?? 'en';
-  const readinessLanguage = isLanguage(briefLanguage) ? briefLanguage : 'en';
-  const readinessT = translator(readinessLanguage);
   const readiness = useMemo(() => calculateReadiness(brief, actionState), [brief, actionState]);
   const names = { en: 'English', hi: 'Hindi', mr: 'Marathi' } as const;
   const documents = evidenceDocuments(brief, t);
@@ -275,20 +273,19 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
           onClick={event => followTab(event, 'brief')}>{t("Brief")}</a>
         <a href="#action-plan" aria-current={view === 'action-plan' ? 'page' : undefined}
           onClick={event => followTab(event, 'action-plan')}>{t("Action plan")}</a>
-        <a href="#readiness" lang={readinessLanguage} aria-current={view === 'readiness' ? 'page' : undefined}
-          onClick={event => followTab(event, 'readiness')}>{readinessT('Readiness')}</a>
+        <a href="#readiness" aria-current={view === 'readiness' ? 'page' : undefined}
+          onClick={event => followTab(event, 'readiness')}>{t('Readiness')}</a>
       </div>
     </nav>
     <main className="results page-shell">
       <button type="button" className="back-button" onClick={onBack}>← {t(readOnly ? 'Back to history' : 'Back to request')}</button>
       <div className="results-heading">
         <div>
-          <h1 ref={headingRef} tabIndex={-1} lang={view === 'readiness' ? readinessLanguage : undefined}>
-            {view === 'readiness' ? readinessT('Project readiness') : t(view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.')}
+          <h1 ref={headingRef} tabIndex={-1}>
+            {t(view === 'readiness' ? 'Project readiness' : view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.')}
           </h1>
-          <p lang={view === 'readiness' ? readinessLanguage : undefined}>{view === 'readiness'
-            ? readinessT('See what is confirmed, what could block work, and what to ask next.')
-            : t(view === 'brief' ? "Review each point and trace the details back to the client's words."
+          <p>{t(view === 'readiness' ? 'See what is confirmed, what could block work, and what to ask next.'
+            : view === 'brief' ? "Review each point and trace the details back to the client's words."
               : 'Track deliverables, prepare questions and review contradictions.')}</p>
         </div>
         {view === 'brief' && <span className="total-points">{t(brief.points.length === 1 ? '{count} point' : '{count} points', { count: brief.points.length })}</span>}
@@ -300,7 +297,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         : t('This brief stays in its original language.')}</p>}
 
       <div hidden={view !== 'brief'}>
-      <ReadinessSummary data={readiness} language={readinessLanguage} onClick={event => followTab(event, 'readiness')} />
+      <ReadinessSummary data={readiness} onClick={event => followTab(event, 'readiness')} />
       {brief.contradictions.length > 0 && (
         <a className="action-plan-link" href="#action-plan"
           onClick={event => followTab(event, 'action-plan')}>{t('Action plan')} →</a>
@@ -379,7 +376,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         onSave={() => saveEdit('question')} onCancel={() => onDraftChange('question', null)}
         onRemoveQuestion={id => onQuestionChange(id, null)} onSelectQuote={selectQuote} />
       </div>
-      {view === 'readiness' ? <ReadinessDashboard brief={brief} data={readiness} language={readinessLanguage}
+      {view === 'readiness' ? <ReadinessDashboard brief={brief} data={readiness}
         delta={readinessDelta} onOpen={openReadinessTarget} /> : replyPanel}
     </main>
     </>
