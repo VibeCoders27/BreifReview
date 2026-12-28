@@ -263,8 +263,8 @@ def test_update_preserves_user_edits_stable_ids_and_verifies_reply_quotes() -> N
     assert p7["quoteSource"] is None
     assert p7["replyIndex"] is None
 
-    # Checklist confirmed-only.
-    assert [c["pointId"] for c in updated["checklist"]] == ["p1", "p4", "p6"]
+    # Checklist confirmed-only, and manually edited confirmed point p5 retains its checklist item.
+    assert [c["pointId"] for c in updated["checklist"]] == ["p1", "p4", "p6", "p5"]
 
     # Changes reflect exact existing point value changes and NEVER include edited p5.
     changes_by_id = {c["pointId"]: c for c in body["changes"]}
