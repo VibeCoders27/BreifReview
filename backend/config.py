@@ -12,6 +12,9 @@ load_dotenv(BACKEND_DIR / ".env", override=False)
 
 MODEL_NAME = "openai/gpt-oss-120b"
 MAX_TEXT_LENGTH = 5000
+MAX_SOURCES = 5
+MAX_SOURCE_TEXT_LENGTH = 10000
+MAX_COMBINED_ANALYSIS_LENGTH = 25000
 DEFAULT_DEV_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 PRODUCTION_ENV_NAMES = frozenset({"production", "prod"})
 GROQ_TIMEOUT_SECONDS = float(os.getenv("GROQ_TIMEOUT_SECONDS", "60"))
@@ -107,3 +110,9 @@ def get_rate_limit_window_seconds() -> int:
         return max(1, int(raw))
     except ValueError:
         return 60
+
+
+def get_trusted_proxy_ips() -> frozenset[str]:
+    """Return configured trusted reverse-proxy IPs whose X-Forwarded-For header may be read."""
+    raw = os.getenv("TRUSTED_PROXY_IPS", "")
+    return frozenset(ip.strip() for ip in raw.split(",") if ip.strip())

@@ -10,7 +10,7 @@ This service strictly implements [the shared API contract](../contract/API.md) a
 
 The backend provides two complementary capabilities:
 
-1. **Stateless AI Brief Analysis (`/analyze`, `/update`):** Accepts an unstructured client request (and follow-up replies), calls Groq (`openai/gpt-oss-120b`), verifies every quote and zero-based Unicode code-point offset in Python, detects vague terms and genuine contradictions, reconciles answered questions, and enforces manual-edit (`editedByUser: true`) consistency. Works for both guest users (no token) and signed-in users (optional Bearer token).
+1. **Stateless AI Brief Analysis (`/analyze`, `/update`):** Accepts an unstructured client request and/or extracted document/email `sources` (and follow-up replies), calls Groq (`openai/gpt-oss-120b`), verifies every quote and zero-based Unicode code-point offset in Python (including NFC-safe Devanagari/emoji mapping), detects vague terms and cross-source contradictions, generates briefs in the requested `outputLanguage` (ISO 639-1), reconciles answered questions, and enforces manual-edit (`editedByUser: true`) consistency. Works for both guest users (no token) and signed-in users (optional Bearer token).
 2. **Authenticated Project & Version Storage (`/projects/**`):** Verifies Supabase Auth JWTs on the server, isolates projects by verified `owner_id`, stores immutable brief + `ActionState` snapshots in PostgreSQL, and saves new versions atomically via the `public.save_brief_version` RPC function with optimistic concurrency (`baseVersionId`).
 
 ---
@@ -103,6 +103,7 @@ Copy-Item .env.example .env
 | `RATE_LIMIT_ENABLED` | `true` | Enable or disable per-IP rate limiting on API endpoints |
 | `RATE_LIMIT_REQUESTS` | `30` | Maximum requests per IP within the sliding window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding rate-limit window duration in seconds |
+| `TRUSTED_PROXY_IPS` | *(empty)* | Comma-separated trusted reverse-proxy IPs allowed to supply `X-Forwarded-For` |
 
 ---
 
@@ -135,9 +136,15 @@ All JSON endpoints use `application/json`. CORS allows `GET`, `POST`, `PATCH`, `
 
 | Method & Path | Auth | Success Status | Purpose |
 | --- | --- | --- | --- |
-| `GET /health` | None (exempt from rate limit) | `200 OK` | Returns `{"status": "ok"}` with no secrets or AI calls |
-| `POST /analyze` | Optional (`Bearer` token) | `200 OK` | Analyzes `{"request": "..."}` (1–5,000 chars) and returns `{"brief": Brief}` |
-| `POST /update` | Optional (`Bearer` token) | `200 OK` | Updates `{"brief": Brief, "reply": "..."}` and returns `{"brief": Brief, "changes": Change[]}` |
+| `GET /health` | None (exempt from rate limit) | `200 OK` | Returns `{"status": "ok"}` with no secrets or AI calls (documented in `contract/API.md`) |
+| `POST /analyze` | Optional (`Bearer` token) | `200 OK` | Analyzes `request` (≤ 5,000 chars), optional `sources` (≤ 5 sources, ≤ 10,000 chars each, ≤ 25,000 combined), and optional `outputLanguage` (lowercase ISO 639-1, default `en`) |
+| `POST /update` | Optional (`Bearer` token) | `200 OK` | Updates `{"brief": Brief, "reply": "..."}` (interprets replies in any language, outputs in `brief.outputLanguage`, preserves `sources` & manual checklist items) |
+
+### Multi-Source, Multilingual & Backward Compatibility Rules
+
+- **Legacy compatibility:** Sending only `{"request": "..."}` returns the legacy brief shape (without `sources`, `outputLanguage`, `sourceId`, or `quoteReferences`) and defaults to English (`en`). Old saved versions without these fields load and round-trip unchanged.
+- **Multi-source requests:** Supply `request`, a non-empty `sources` array (`id`, `name`, `kind` in `pasted | pdf | docx | email | text`, `text`), or both. An empty `sources: []` is treated as omitted. For sources-only requests, `originalRequest` is set to the first source's exact text as a display copy (not double-counted against limits or re-analyzed as separate evidence).
+- **Multilingual briefs:** `outputLanguage` accepts any lowercase 2-letter ISO 639-1 code (e.g. `en`, `hi`, `mr`). Point titles/values, checklist items, questions, and contradiction explanations/questions are generated in `outputLanguage`, while `status`, `category`, `"To be confirmed"`, and verbatim evidence `quote` strings stay in their original form/language.
 
 ### Project Management & Version History
 
@@ -197,8 +204,9 @@ OpenAPI/Swagger documents the exact runtime error responses (auto-generated `422
 
 | HTTP Status | Error Code | Meaning |
 | --- | --- | --- |
-| `400` | `INVALID_INPUT` | Missing, blank, malformed JSON, invalid brief/`ActionState`, or invalid project metadata |
-| `400` | `TEXT_TOO_LONG` | `request` or `reply` exceeds 5,000 Unicode characters |
+| `400` | `INVALID_INPUT` | Missing, blank, malformed JSON, duplicate source IDs, invalid source kinds, invalid brief/`ActionState`, or invalid project metadata |
+| `400` | `TEXT_TOO_LONG` | `request`/`reply` > 5,000 chars, `sources` > 5 items, a source's `text` > 10,000 chars, or combined text > 25,000 chars |
+| `400` | `INVALID_OUTPUT_LANGUAGE` | Explicitly supplied `outputLanguage` is null, blank, or not a valid lowercase two-letter ISO 639-1 code |
 | `401` | `UNAUTHENTICATED` | Missing, malformed, expired, invalid, or anonymous authentication token |
 | `404` | `PROJECT_NOT_FOUND` | Project does not exist or belongs to another user |
 | `404` | `VERSION_NOT_FOUND` | Version does not exist within the owned project |
