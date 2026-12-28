@@ -1,9 +1,11 @@
+import { useLanguage } from './language';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import {
-  briefText, pointValue, quoteRange, REQUEST_LIMIT,
+  analysisInput, briefText, displayPointValue, evidenceDocuments, pointValue, quoteDocument, quoteRange,
+  requestDraft, REQUEST_LIMIT, sameSources, SAMPLE_UPLOAD_ID, SOURCE_LIMIT,
 } from './brief';
-import type { AnalysisResult, Brief, Point, PointStatus } from './brief';
+import type { AnalysisResult, Brief, Point, PointStatus, QuoteReference, Source } from './brief';
 import { analyzeRequest, updateRequest } from './api';
 import { emptyActionState, reconcileActionPlan, rememberQuestion } from './actionState';
 import type { ActionState } from './actionState';
@@ -18,10 +20,16 @@ import type { OpenProject, Project, Snapshot, Version } from './projects';
 import { AuthForm } from './AuthForm';
 import { EditProfile } from './ProfileForm';
 import { Projects, History, friendly, dateLabel } from './ProjectScreens';
+import { SourceIntake } from './SourceIntake';
+import { LanguageMenu } from './LanguageMenu';
+import { useConfirmation } from './Confirmation';
+import { errorNotice, isLanguage } from './i18n';
+import type { MessageKey, Notice } from './i18n';
 
 type ResultsView = 'brief' | 'action-plan';
 type Screen = 'request' | ResultsView;
 type Drafts = Record<PendingEdit['kind'], PendingEdit | null>;
+type IntakeDraft = { request: string; sources: Source[]; paste: string };
 
 function screenFromLocation(): Screen {
   if (window.location.hash === '#brief') return 'brief';
@@ -33,7 +41,7 @@ function screenUrl(screen: Screen): string {
   return window.location.pathname + window.location.search + (screen === 'request' ? '' : `#${screen}`);
 }
 
-const STATUS_GROUPS: { status: PointStatus; label: string; symbol: string; description: string }[] = [
+const STATUS_GROUPS: { status: PointStatus; label: MessageKey; symbol: string; description: MessageKey }[] = [
   { status: 'confirmed', label: 'Confirmed', symbol: '✓', description: "Supported by the client's words" },
   { status: 'unclear', label: 'Unclear', symbol: '?', description: 'Needs clarification' },
   { status: 'missing', label: 'Missing', symbol: '–', description: 'Details still needed' },
@@ -46,8 +54,9 @@ function Brand() {
   );
 }
 
-function PointRow({ point, selected, onSelect, edit, busy, onEdit, onEditChange, onSave, onCancel }: {
+function PointRow({ point, sourceName, selected, onSelect, edit, busy, onEdit, onEditChange, onSave, onCancel }: {
   point: Point;
+  sourceName?: string;
   selected: boolean;
   onSelect: () => void;
   edit: PendingEdit | null;
@@ -57,7 +66,9 @@ function PointRow({ point, selected, onSelect, edit, busy, onEdit, onEditChange,
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useLanguage();
   const isEditing = edit?.kind === 'point' && edit.id === point.id;
+  const resolved = point.editedByUser || point.status === 'confirmed';
   return (
     <div id={`point-${point.id}`} className={`point-entry${selected ? ' is-selected' : ''}`}>
     <button
@@ -69,23 +80,24 @@ function PointRow({ point, selected, onSelect, edit, busy, onEdit, onEditChange,
       <span className="point-content">
         <span className="point-top">
           <span className="point-title">{point.title}</span>
-          {point.isVagueTerm && <span className="vague-label">Vague term</span>}
-          {point.editedByUser && <span className="edited-label">Edited by you</span>}
+          {point.isVagueTerm && <span className="vague-label">{t("Vague term")}</span>}
+          {point.editedByUser && <span className="edited-label">{t("Edited by you")}</span>}
         </span>
-        <span className="point-value">{pointValue(point)}</span>
+        <span className="point-value">{displayPointValue(point, t)}</span>
         <span className="point-quote">
-          {point.quote !== null ? <>{point.editedByUser && 'Original evidence: '}
-            {point.quoteSource === 'reply' && point.replyIndex !== null && `Reply ${point.replyIndex + 1}: `}“{point.quote}”</>
-            : 'No client quote'}
+          {point.quote !== null ? <>{point.editedByUser && `${t('Original evidence')}: `}
+            {sourceName && `${sourceName}: `}“{point.quote}”</>
+            : t('No client quote')}
         </span>
       </span>
       {point.quoteSource !== null && point.quote !== null &&
         <span className="source-arrow" aria-hidden="true">↖</span>}
     </button>
     {!isEditing && <button type="button" className="text-button point-edit-button" disabled={!!edit || busy}
-      aria-label={`Edit ${point.title}`}
-      onClick={() => onEdit({ kind: 'point', id: point.id, value: pointValue(point) })}>Edit</button>}
-    {isEditing && <InlineEditor label={`Value for ${point.title}`} value={edit.value}
+      aria-label={t('Edit {title}', { title: point.title })}
+      onClick={() => onEdit({ kind: 'point', id: point.id, value: resolved ? point.value : '' })}>{t("Edit")}</button>}
+    {isEditing && <InlineEditor label={t('Value for {title}', { title: point.title })} value={edit.value}
+      placeholder={resolved ? undefined : t('To be confirmed')}
       onChange={onEditChange} onSave={onSave} onCancel={onCancel} />}
     </div>
   );
@@ -107,21 +119,30 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   onDraftChange: (kind: PendingEdit['kind'], edit: PendingEdit | null) => void;
   onBack: () => void;
 }) {
+  const { t, language } = useLanguage();
   const { brief } = result;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ pointId: string } | (QuoteReference & { quote: string }) | null>(null);
+  const [activeDocument, setActiveDocument] = useState('request');
   const markRef = useRef<HTMLElement>(null);
   const sourceRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const savedPointId = useRef<string | null>(null);
+  const selectedId = selection && 'pointId' in selection ? selection.pointId : null;
   const selected = brief.points.find((point) => point.id === selectedId);
-  const range = quoteRange(brief, selected);
+  const selectedQuote = selection && 'quote' in selection ? selection : undefined;
+  const range = quoteRange(brief, selectedQuote ?? selected, t);
+  const hasSources = !!brief.sources?.length;
+  const briefLanguage = brief.outputLanguage ?? 'en';
+  const names = { en: 'English', hi: 'Hindi', mr: 'Marathi' } as const;
+  const documents = evidenceDocuments(brief, t);
+  const displayed = documents.find(document => document.key === (range?.key ?? activeDocument)) ?? documents[0];
   const groups = [
     ...STATUS_GROUPS.map(group => ({
       ...group,
       points: brief.points.filter(point => !point.editedByUser && point.status === group.status),
     })),
     {
-      status: 'edited', label: 'Edited by you', symbol: '✎', description: 'Your manual input',
+      status: 'edited', label: 'Edited by you' as const, symbol: '✎', description: 'Your manual input' as const,
       points: brief.points.filter(point => point.editedByUser),
     },
   ];
@@ -179,69 +200,92 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
   }
 
   useEffect(() => {
-    if (selectedId) scrollToEvidence();
-  }, [selectedId]);
+    if (!selection || view !== 'brief') return;
+    if (selectedQuote) (markRef.current ?? sourceRef.current)?.focus({ preventScroll: true });
+    scrollToEvidence();
+  }, [selection]);
 
   function selectPoint(id: string) {
     if (id === selectedId) scrollToEvidence();
-    else setSelectedId(id);
+    else setSelection({ pointId: id });
   }
 
-  function evidenceText(text: string, replyIndex: number | null) {
-    return range && range.replyIndex === replyIndex
-      ? <>{range.before}<mark ref={markRef}>{range.quote}</mark>{range.after}</>
+  function selectQuote(quote: string, reference: QuoteReference) {
+    setSelection({ ...reference, quote });
+    onNavigate('brief');
+  }
+
+  function selectDocument(key: string) {
+    setSelection(null);
+    setActiveDocument(key);
+  }
+
+  function evidenceText(text: string, key: string) {
+    return range && range.key === key
+      ? <>{range.before}<mark ref={markRef} tabIndex={selectedQuote ? -1 : undefined}>{range.quote}</mark>{range.after}</>
       : text;
   }
 
-  const sourceStatus = !selected
-    ? 'Select a point to see its evidence.'
-    : range
-      ? `Showing evidence for ${selected.title} in ${range.replyIndex === null ? 'the original request' : `client reply ${range.replyIndex + 1}`}.`
-      : `No client quote for ${selected.title}.`;
+  const sourceStatus = selected && range
+    ? t('Showing evidence for “{title}” in {source}.', { title: selected.title, source: range.name })
+    : selected ? t('No client quote for “{title}”.', { title: selected.title })
+      : selectedQuote && range ? t('Showing the conflicting quote in {source}.', { source: range.name })
+        : t('Select a point to see its evidence.');
 
   return (
     <>
-    <nav className="results-navigation" aria-label="Results views">
+    <nav className="results-navigation" aria-label={t("Results views")}>
       <div className="page-shell results-tabs">
         <a href="#brief" aria-current={view === 'brief' ? 'page' : undefined}
-          onClick={event => followTab(event, 'brief')}>Brief</a>
+          onClick={event => followTab(event, 'brief')}>{t("Brief")}</a>
         <a href="#action-plan" aria-current={view === 'action-plan' ? 'page' : undefined}
-          onClick={event => followTab(event, 'action-plan')}>Action plan</a>
+          onClick={event => followTab(event, 'action-plan')}>{t("Action plan")}</a>
       </div>
     </nav>
     <main className="results page-shell">
-      <button type="button" className="back-button" onClick={onBack}>{readOnly ? '← Back to history' : '← Back to request'}</button>
+      <button type="button" className="back-button" onClick={onBack}>← {t(readOnly ? 'Back to history' : 'Back to request')}</button>
       <div className="results-heading">
         <div>
-          <h1 ref={headingRef} tabIndex={-1}>{view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.'}</h1>
-          <p>{view === 'brief' ? 'Review each point and trace the details back to the client\'s words.'
-            : 'Track deliverables, prepare questions and review contradictions.'}</p>
+          <h1 ref={headingRef} tabIndex={-1}>{t(view === 'brief' ? 'Your brief, in focus.' : 'Your action plan.')}</h1>
+          <p>{t(view === 'brief' ? "Review each point and trace the details back to the client's words."
+            : 'Track deliverables, prepare questions and review contradictions.')}</p>
         </div>
-        {view === 'brief' && <span className="total-points">{brief.points.length} points</span>}
+        {view === 'brief' && <span className="total-points">{t(brief.points.length === 1 ? '{count} point' : '{count} points', { count: brief.points.length })}</span>}
       </div>
+      {sampleMode && brief.sources?.some(source => source.id === SAMPLE_UPLOAD_ID) &&
+        <p className="sample-brief-note">{t('Sample data · This brief uses a sample file.')}</p>}
+      {language !== briefLanguage && <p className="sample-brief-note" role="status">{isLanguage(briefLanguage)
+        ? t('This brief stays in its original language ({language}).', { language: t(names[briefLanguage]) })
+        : t('This brief stays in its original language.')}</p>}
 
       <div hidden={view !== 'brief'}>
       {brief.contradictions.length > 0 && (
         <a className="action-plan-link" href="#action-plan"
-          onClick={event => followTab(event, 'action-plan')}>Action plan →</a>
+          onClick={event => followTab(event, 'action-plan')}>{t('Action plan')} →</a>
       )}
       <div className="results-grid">
-        <aside className="source-panel" ref={sourceRef} aria-labelledby="source-heading">
+        <aside className="source-panel" ref={sourceRef} aria-labelledby="source-heading" tabIndex={hasSources ? -1 : undefined}>
           <div className="source-header">
-            <h2 id="source-heading">Original request</h2>
-            <span>Client's words</span>
+            <h2 id="source-heading">{t(hasSources ? 'Evidence sources' : 'Original request')}</h2>
+            <span>{t("Client's words")}</span>
           </div>
-          <div className="source-paper">
+          {hasSources && <div className="evidence-switcher" role="group" aria-label={t("Select evidence source")}>
+            {documents.map(document => <button type="button" className="small-button" key={document.key}
+              aria-pressed={displayed.key === document.key} aria-controls="evidence-paper"
+              onClick={() => selectDocument(document.key)}>{document.name}</button>)}
+          </div>}
+          <div className="source-paper" id={hasSources ? 'evidence-paper' : undefined}>
+            {hasSources && <h3 className="evidence-name">{displayed.name}</h3>}
             <span className="quotation-mark" aria-hidden="true">“</span>
-            <p className="original-text">
-              {evidenceText(brief.originalRequest, null)}
+            <p className="original-text" dir={hasSources ? 'auto' : undefined}>
+              {hasSources ? evidenceText(displayed.text, displayed.key) : evidenceText(brief.originalRequest, 'request')}
             </p>
           </div>
-          {brief.replies.map((reply, index) => (
+          {!hasSources && brief.replies.map((reply, index) => (
             <div className="reply-source" key={index}>
-              <h3>Client reply {index + 1}</h3>
+              <h3>{t('Client reply {number}', { number: index + 1 })}</h3>
               <div className="source-paper">
-                <p className="original-text">{evidenceText(reply, index)}</p>
+                <p className="original-text">{evidenceText(reply, `reply:${index}`)}</p>
               </div>
             </div>
           ))}
@@ -250,13 +294,13 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
           </p>
         </aside>
 
-        <section className="points-panel" aria-label="Brief points">
+        <section className="points-panel" aria-label={t("Brief points")}>
           <header className="brief-actions">
             <div>
-              <h2>{readOnly ? 'Saved brief' : 'Editable brief'}</h2>
-              <p>{readOnly ? 'Select a point to see its evidence.' : 'Select a point for evidence or edit its value.'}</p>
+              <h2>{t(readOnly ? 'Saved brief' : 'Editable brief')}</h2>
+              <p>{t(readOnly ? 'Select a point to see its evidence.' : 'Select a point for evidence or edit its value.')}</p>
             </div>
-            <CopyButton label="Copy brief" text={briefText(result)} />
+            <CopyButton label={t("Copy brief")} text={briefText(result)} />
           </header>
           {groups.filter(group => group.status !== 'edited' || group.points.length > 0).map((group) => {
             const { points } = group;
@@ -266,14 +310,15 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
                 <header className="group-header">
                   <span className="status-symbol" aria-hidden="true">{group.symbol}</span>
                   <div>
-                    <h2 id={`${group.status}-heading`}>{group.label}</h2>
-                    <p>{group.description}</p>
+                    <h2 id={`${group.status}-heading`}>{t(group.label)}</h2>
+                    <p>{t(group.description)}</p>
                   </div>
                   <span className="group-count">{points.length}</span>
                 </header>
-                {points.length === 0 ? <p className="empty-group">No points in this group.</p>
+                {points.length === 0 ? <p className="empty-group">{t("No points in this group.")}</p>
                   : points.map((point) => (
                     <PointRow key={point.id} point={point} selected={selectedId === point.id} busy={busy}
+                      sourceName={hasSources || point.quoteSource === 'reply' ? quoteDocument(brief, point, t)?.name : undefined}
                       onSelect={() => selectPoint(point.id)} edit={drafts.point}
                       onEdit={edit => onDraftChange('point', edit)}
                       onEditChange={value => changeEdit('point', value)}
@@ -290,7 +335,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
         edit={drafts.question} onEdit={edit => onDraftChange('question', edit)}
         onEditChange={value => changeEdit('question', value)}
         onSave={() => saveEdit('question')} onCancel={() => onDraftChange('question', null)}
-        onRemoveQuestion={id => onQuestionChange(id, null)} />
+        onRemoveQuestion={id => onQuestionChange(id, null)} onSelectQuote={selectQuote} />
       </div>
       {replyPanel}
     </main>
@@ -299,6 +344,7 @@ function Results({ result, view, onNavigate, actionState, busy, replyPanel, onTo
 }
 
 export default function App() {
+  const { t } = useLanguage();
   const [user, setUser] = useState<Account | null>(null);
   const [generation, setGeneration] = useState(0);
   const previous = useRef<string | null>(null);
@@ -308,10 +354,14 @@ export default function App() {
     previous.current = account?.id ?? null;
     setUser(account); setReady(true);
   }), []);
-  return ready ? <Workspace key={generation} user={user} /> : <p className="page-shell">Opening BriefReady…</p>;
+  return ready ? <Workspace key={generation} user={user} /> : <p className="page-shell">{t("Opening BriefReady…")}</p>;
 }
 
 function Workspace({ user }: { user: Account | null }) {
+  const { t, language } = useLanguage();
+  const languageRef = useRef(language);
+  useLayoutEffect(() => { languageRef.current = language; }, [language]);
+  const { confirm, dialog } = useConfirmation();
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [panel, setPanel] = useState<'auth' | 'projects' | 'history' | null>(null);
@@ -321,8 +371,8 @@ function Workspace({ user }: { user: Account | null }) {
   const [preview, setPreview] = useState<Version | null>(null);
   const [baseline, setBaseline] = useState('');
   const [conflict, setConflict] = useState<{ newest: OpenProject; data: Snapshot } | null>(null);
-  const [task, setTask] = useState('');
-  const [failure, setFailure] = useState('');
+  const [task, setTask] = useState<MessageKey | ''>('');
+  const [failure, setFailure] = useState<Notice | ''>('');
   const retry = useRef<(() => void) | null>(null);
   const alive = useRef(false);
   const taskLock = useRef(false);
@@ -334,6 +384,13 @@ function Workspace({ user }: { user: Account | null }) {
   }, []);
 
   const [request, setRequest] = useState('');
+  const [sources, setSources] = useState<Source[]>([]);
+  const [paste, setPaste] = useState('');
+  const [sourceErrors, setSourceErrors] = useState<{ name?: string; notice: Notice }[]>([]);
+  const [reading, setReading] = useState(false);
+  const readingRef = useRef(false);
+  const nextSourceId = useRef(1);
+  const [intakeBaseline, setIntakeBaseline] = useState<Pick<IntakeDraft, 'request' | 'sources'>>({ request: '', sources: [] });
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [screen, setScreen] = useState<Screen>('request');
   const [actionState, setActionState] = useState<ActionState>(emptyActionState);
@@ -341,14 +398,16 @@ function Workspace({ user }: { user: Account | null }) {
   const [hasEdits, setHasEdits] = useState(false);
   const [operation, setOperation] = useState<'analyze' | 'update' | null>(null);
   const operationRef = useRef(false);
-  const busy = operation !== null || !!task;
-  const [error, setError] = useState('');
+  const busy = operation !== null || !!task || reading;
+  const [error, setError] = useState<Notice | ''>('');
   const [reply, setReply] = useState('');
-  const [replyError, setReplyError] = useState('');
+  const [replyError, setReplyError] = useState<Notice | ''>('');
   const [summary, setSummary] = useState<UpdateSummary | null>(null);
   const dirty = !!result && JSON.stringify(snapshot(result.brief, actionState)) !== baseline;
+  const input = analysisInput(request, sources);
+  const canAnalyze = input.hasInput && input.validSources && !input.tooLong && !paste.trim();
   const outstanding = dirty || !!drafts.point || !!drafts.question || !!reply.trim() ||
-    (!!request.trim() && request !== result?.brief.originalRequest);
+    (!!request.trim() && request !== intakeBaseline.request) || !sameSources(sources, intakeBaseline.sources) || !!paste.trim();
   useEffect(() => {
     if (!outstanding) return;
     function warn(e: BeforeUnloadEvent) { e.preventDefault(); e.returnValue = ''; }
@@ -356,18 +415,22 @@ function Workspace({ user }: { user: Account | null }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [outstanding]);
   function mayLeave() {
-    return !outstanding || window.confirm('Leave this workspace and discard your unsaved changes?');
+    return !outstanding || confirm('Leave this workspace and discard your unsaved changes?');
   }
-  function load(opened: OpenProject, initialRequest = '') {
+  function load(opened: OpenProject, pending?: IntakeDraft) {
     const v = opened.currentBrief;
+    const savedIntake = { request: v ? requestDraft(v.brief) : '', sources: v?.brief.sources ?? [] };
     setResult(v ? { brief: v.brief } : null);
-    setRequest(initialRequest || v?.brief.originalRequest || ''); setActionState(v?.actionState ?? emptyActionState);
+    setRequest(pending?.request ?? savedIntake.request); setSources(pending?.sources ?? savedIntake.sources);
+    setPaste(pending?.paste ?? ''); setIntakeBaseline(savedIntake);
+    if (!pending) setSourceErrors([]);
+    setActionState(v?.actionState ?? emptyActionState);
     setDrafts({ point: null, question: null }); setReply(''); setSummary(null);
     setError(''); setReplyError(''); setHasEdits(false); setConflict(null); setPreview(null);
     setProject(opened.project); setBaseline(v ? JSON.stringify(snapshot(v.brief, v.actionState)) : '');
-    setPanel(null); navigate(v ? 'brief' : 'request');
+    setPanel(null); navigate(v && !pending?.sources.length && !pending?.paste.trim() ? 'brief' : 'request');
   }
-  async function work(label: string, run: () => Promise<void>) {
+  async function work(label: MessageKey, run: () => Promise<void>) {
     if (!alive.current || taskLock.current) return;
     taskLock.current = true; setTask(label); setFailure(''); retry.current = null;
     try { await run(); }
@@ -403,13 +466,14 @@ function Workspace({ user }: { user: Account | null }) {
   function choose(p: Project) {
     void work('Opening project…', async () => {
       const opened = await (await projectApi()).open(p.id);
-      if (alive.current) load(opened, request);
+      if (alive.current) load(opened, input.hasInput || paste.trim() ? { request, sources, paste } : undefined);
     });
   }
-  function projectsHome() {
-    if (project && !mayLeave()) return;
+  async function projectsHome() {
+    if (project && !await mayLeave()) return;
     if (project) {
       setProject(null); setResult(null); setRequest(''); setPreview(null); setReply('');
+      setSources([]); setPaste(''); setSourceErrors([]); setIntakeBaseline({ request: '', sources: [] });
       setDrafts({ point: null, question: null }); setActionState(emptyActionState);
       setSummary(null); setBaseline(''); setConflict(null); setHasEdits(false);
     }
@@ -422,15 +486,55 @@ function Workspace({ user }: { user: Account | null }) {
       if (alive.current) { setPreview(version); setPanel(null); navigate('brief'); }
     });
   }
-  function restore() {
-    if (!preview || !project || !mayLeave()) return;
+  async function restore() {
+    if (!preview || !project || !await mayLeave()) return;
     void work('Saving…', async () => {
       const newest = await (await projectApi()).open(project.id);
       if (alive.current) await persist(newest.project, snapshot(preview.brief, preview.actionState), true);
     });
   }
   function clearFailedTask() { setFailure(''); retry.current = null; }
-  const count = Array.from(request).length;
+
+  function addSources(additions: Omit<Source, 'id'>[]) {
+    const used = new Set(sources.map(source => source.id));
+    const incoming = additions.map(source => {
+      let id: string;
+      do { id = `src-${nextSourceId.current++}`; } while (used.has(id));
+      return { ...source, id };
+    });
+    setSources([...sources, ...incoming]);
+    setError('');
+  }
+
+  async function readFiles(files: File[]) {
+    if (!files.length || readingRef.current || operationRef.current || taskLock.current) return;
+    readingRef.current = true;
+    setReading(true); setSourceErrors([]);
+    try {
+      const { readSourceFile } = await import('./sourceFiles');
+      const available = SOURCE_LIMIT - sources.length;
+      const additions: Omit<Source, 'id'>[] = [];
+      const errors: typeof sourceErrors = [];
+      for (const [i, file] of files.entries()) {
+        if (!alive.current) return;
+        if (additions.length >= available) {
+          errors.push({ notice: { key: '{count} selected files could not be added. The brief can have up to 5 sources.', values: { count: files.length - i } } });
+          break;
+        }
+        try { additions.push(await readSourceFile(file)); }
+        catch (error) { errors.push({ name: file.name, notice: errorNotice(error, 'This file could not be read.') }); }
+      }
+      if (alive.current) {
+        if (additions.length) addSources(additions);
+        setSourceErrors(errors);
+      }
+    } catch {
+      if (alive.current) setSourceErrors([{ notice: 'The document reader could not start. Try selecting the files again.' }]);
+    } finally {
+      readingRef.current = false;
+      if (alive.current) setReading(false);
+    }
+  }
 
   useEffect(() => {
     const previous = window.history.scrollRestoration;
@@ -458,20 +562,21 @@ function Workspace({ user }: { user: Account | null }) {
     setScreen(next);
   }
 
-  async function runAnalysis(text: string) {
-    if (operationRef.current || taskLock.current) return;
+  async function runAnalysis() {
+    if (!canAnalyze || readingRef.current || operationRef.current || taskLock.current) return;
     if (!user) { setNeedsLogin(true); setPanel('auth'); return; }
     if (!project) { setPanel('projects'); return; }
     if ((hasEdits || (user && dirty) || drafts.point || drafts.question || reply.trim()) &&
-        !window.confirm('A new analysis will erase the current brief, edits, checklist ticks, question changes, and any unsent reply. Continue?')) return;
+        !await confirm('A new analysis will erase the current brief, edits, checklist ticks, question changes, and any unsent reply. Continue?')) return;
     operationRef.current = true;
     clearFailedTask();
     setOperation('analyze');
     setError('');
     try {
-      const analyzed = await analyzeRequest(text);
+      const analyzed = await analyzeRequest(request, sources, languageRef.current);
       if (!alive.current) return;
       setResult(analyzed);
+      setIntakeBaseline({ request, sources });
       setActionState(emptyActionState);
       setDrafts({ point: null, question: null });
       setReply('');
@@ -480,7 +585,7 @@ function Workspace({ user }: { user: Account | null }) {
       setHasEdits(false);
       navigate('brief');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not analyze the request. Try again.');
+      setError(errorNotice(err, 'Could not analyze the request. Try again.'));
     } finally {
       operationRef.current = false;
       setOperation(null);
@@ -488,7 +593,7 @@ function Workspace({ user }: { user: Account | null }) {
   }
 
   async function runUpdate() {
-    if (!user || !project || !result || operationRef.current || taskLock.current || drafts.point || drafts.question || !reply.trim()) return;
+    if (!user || !project || !result || readingRef.current || operationRef.current || taskLock.current || drafts.point || drafts.question || !reply.trim()) return;
     operationRef.current = true;
     clearFailedTask();
     setOperation('update');
@@ -508,7 +613,7 @@ function Workspace({ user }: { user: Account | null }) {
       setHasEdits(true);
       await work('Saving…', () => persist(project, snapshot(reconciled.brief, reconciled.state)));
     } catch (err) {
-      setReplyError(err instanceof Error ? err.message : 'Could not update the brief. Try again.');
+      setReplyError(errorNotice(err, 'Could not update the brief. Try again.'));
     } finally {
       operationRef.current = false;
       setOperation(null);
@@ -517,7 +622,7 @@ function Workspace({ user }: { user: Account | null }) {
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void runAnalysis(request);
+    void runAnalysis();
   }
 
   function updateBrief(brief: Brief) {
@@ -562,47 +667,52 @@ function Workspace({ user }: { user: Account | null }) {
           <Brand />
           {user ? <div className="account-actions">
             <button type="button" className="account-action profile-link" disabled={busy || expired}
-              aria-label={`Edit profile for ${user.name || 'your account'}`}
+              aria-label={user.name ? t('Edit profile for {name}', { name: user.name }) : t('Edit profile')}
               aria-haspopup="dialog" onClick={() => { setProfileSaved(false); setEditingProfile(true); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.75" />
                 <path d="M4 21v-1a8 8 0 0 1 16 0v1" /></svg>
-              <span className="account-name">{user.name || 'Your account'}</span>
-              <span className="account-tip" aria-hidden="true">Edit profile</span>
+              <span className="account-name">{user.name || t('Your account')}</span>
+              <span className="account-tip" aria-hidden="true">{t("Edit profile")}</span>
             </button>
-            <button type="button" className="account-action" disabled={busy} onClick={projectsHome}>Projects</button>
-            <button type="button" className="account-action power-action" aria-label="Sign out" disabled={busy}
-              onClick={() => { if (mayLeave()) void work('Signing out…', signOut); }}>
+            <button type="button" className="account-action" disabled={busy} onClick={projectsHome}>{t("Projects")}</button>
+            <LanguageMenu />
+            <button type="button" className="account-action power-action" aria-label={t("Sign out")} disabled={busy}
+              onClick={async () => { if (await mayLeave()) void work('Signing out…', signOut); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10m-5.2-8a9 9 0 1 0 10.4 0" /></svg>
-              <span className="account-tip" aria-hidden="true">Sign out</span>
+              <span className="account-tip" aria-hidden="true">{t("Sign out")}</span>
             </button>
-          </div> : <button className="small-button" disabled={busy} onClick={() => setPanel('auth')}>Sign in</button>}
+          </div> : <div className="guest-actions">
+            <button className="small-button" disabled={busy} onClick={() => setPanel('auth')}>{t("Sign in")}</button>
+            <LanguageMenu />
+          </div>}
         </div>
       </header>
+      {dialog}
       {editingProfile && user && <EditProfile account={user} onClose={saved => { setEditingProfile(false); setProfileSaved(saved); }} />}
-      <div role="status" className="page-shell profile-notice">{profileSaved && 'Profile saved.'}</div>
+      <div role="status" className="page-shell profile-notice">{profileSaved && t('Profile saved.')}</div>
 
-      {sampleMode && <p className="mode-note">Development sample mode · Accounts and projects reset on refresh.</p>}
-      {failure && <div role="alert" className="page-shell workspace-tools">{failure}
-        <button disabled={busy} className="text-button" onClick={() => retry.current?.()}>Retry</button></div>}
-      {task && <p role="status" className="page-shell workspace-note">{task}</p>}
-      {panel === 'auth' ? <AuthForm needsLogin={needsLogin} expired={expired} allowAccount={email => !user || email.toLowerCase() === user.email?.toLowerCase() || mayLeave()} onClose={() => { setExpired(false); setNeedsLogin(false); setPanel(null); }} />
-       : user && (!project || panel === 'projects') ? <Projects busy={busy} pendingRequest={request} choose={choose} />
+      {sampleMode && <p className="mode-note">{t("Development sample mode · Accounts and projects reset on refresh.")}</p>}
+      {failure && <div role="alert" className="page-shell workspace-tools">{t(failure)}
+        <button disabled={busy} className="text-button" onClick={() => retry.current?.()}>{t("Retry")}</button></div>}
+      {task && <p role="status" className="page-shell workspace-note">{t(task)}</p>}
+      {panel === 'auth' ? <AuthForm needsLogin={needsLogin} hasSources={sources.length > 0} expired={expired} allowAccount={email => !user || email.toLowerCase() === user.email?.toLowerCase() || mayLeave()} onClose={() => { setExpired(false); setNeedsLogin(false); setPanel(null); }} />
+       : user && (!project || panel === 'projects') ? <Projects busy={busy} pendingRequest={request} pendingSourceCount={sources.length} choose={choose} confirm={confirm} />
        : panel === 'history' && project ? <History project={project} busy={busy} open={openVersion} close={() => { setPreview(null); setPanel(null); }} />
        : <>
       {user && <div className="page-shell workspace-tools">
-        <strong>{project?.name ?? 'Workspace'}</strong>
-        {preview ? <><span>Version {preview.versionNumber} · {dateLabel(preview.createdAt)} · Read-only</span>
-          <button className="small-button" disabled={busy || !!conflict} onClick={restore}>Restore this version</button>
-          <button className="text-button" disabled={busy} onClick={() => { setPreview(null); setConflict(null); navigate(result ? 'brief' : 'request'); }}>Return to current work</button></>
-        : <>{result && <><span role="status">{task === 'Saving…' ? task : dirty || drafts.point || drafts.question ? 'Unsaved changes' : 'Saved'}</span>
-          <button className="small-button save-button" disabled={busy || !dirty || !!conflict || !!drafts.point || !!drafts.question} onClick={save}>Save brief</button></>}
-          {project && <button className="text-button" disabled={busy} onClick={() => setPanel('history')}>Version history</button>}</>}
+        <strong>{project?.name ?? t('Workspace')}</strong>
+        {preview ? <><span>{t('Version {number}', { number: preview.versionNumber })} · {dateLabel(preview.createdAt, language)} · {t('Read-only')}</span>
+          <button className="small-button" disabled={busy || !!conflict} onClick={restore}>{t("Restore this version")}</button>
+          <button className="text-button" disabled={busy} onClick={() => { setPreview(null); setConflict(null); navigate(result ? 'brief' : 'request'); }}>{t("Return to current work")}</button></>
+        : <>{result && <><span role="status">{t(task === 'Saving…' ? task : dirty || drafts.point || drafts.question ? 'Unsaved changes' : 'Saved')}</span>
+          <button className="small-button save-button" disabled={busy || !dirty || !!conflict || !!drafts.point || !!drafts.question} onClick={save}>{t("Save brief")}</button></>}
+          {project && <button className="text-button" disabled={busy} onClick={() => setPanel('history')}>{t("Version history")}</button>}</>}
       </div>}
-      {conflict && <section className="page-shell conflict" role="alert"><h2>A newer version was saved</h2>
-        <p>Your work is still here. Open the latest save, or keep your changes as the next version.</p>
-        <button disabled={busy} className="small-button" onClick={() => { if (mayLeave()) load(conflict.newest); }}>Use latest save</button>{' '}
+      {conflict && <section className="page-shell conflict" role="alert"><h2>{t("A newer version was saved")}</h2>
+        <p>{t("Your work is still here. Open the latest save, or keep your changes as the next version.")}</p>
+        <button disabled={busy} className="small-button" onClick={async () => { if (await mayLeave()) load(conflict.newest); }}>{t("Use latest save")}</button>{' '}
         <button disabled={busy} className="small-button" onClick={() => void work('Saving…', () =>
-          persist(conflict.newest.project, conflict.data, !!preview))}>Save my version</button>
+          persist(conflict.newest.project, conflict.data, !!preview))}>{t("Save my version")}</button>
       </section>}
       {(preview || result) && (screen !== 'request' || preview) ? <Results result={preview ? { brief: preview.brief } : result!}
         readOnly={!!preview} view={screen === 'action-plan' ? screen : 'brief'} onNavigate={navigate}
@@ -615,13 +725,13 @@ function Workspace({ user }: { user: Account | null }) {
         <main className="intake page-shell">
           <div className="intro">
             <div className="intro-rule" aria-hidden="true" />
-            <h1>From client request<br className="wide-break" /> to <em>clear brief.</em></h1>
-            <p>Paste your client's message to see what's confirmed, what needs clarification, and what's still missing.</p>
-            <ul className="status-key" aria-label="Brief point statuses">
+            <h1>{t('From client request')}<br className="wide-break" />{' '}<em>{t('to clear brief.')}</em></h1>
+            <p>{t("Paste your client's message or add documents to see what's confirmed, what needs clarification, and what's still missing.")}</p>
+            <ul className="status-key" aria-label={t("Brief point statuses")}>
               {STATUS_GROUPS.map((group) => (
                 <li key={group.status} className={group.status}>
                   <span className="key-symbol" aria-hidden="true">{group.symbol}</span>
-                  {group.label}
+                  {t(group.label)}
                 </li>
               ))}
             </ul>
@@ -629,29 +739,39 @@ function Workspace({ user }: { user: Account | null }) {
 
           <form className="request-form" onSubmit={handleSubmit}>
             <div className="form-heading">
-              <label htmlFor="request">Client request</label>
+              <label htmlFor="request">{t("Client request")}</label>
             </div>
             <div className="textarea-frame">
               <textarea id="request" value={request}
-                placeholder="Paste the client's project request here…"
+                placeholder={t("Paste the client's project request here…")}
                 aria-describedby="request-count" disabled={busy}
-                onChange={(event) => { setRequest(Array.from(event.target.value).slice(0, REQUEST_LIMIT).join('')); setError(''); }}
+                aria-invalid={!!input.payload.request && input.requestCount > REQUEST_LIMIT || undefined}
+                onChange={(event) => { setRequest(event.target.value); setError(''); }}
                 rows={8} />
               <div className="textarea-footer">
-                <span id="request-count" className={count === REQUEST_LIMIT ? 'at-limit' : ''}>
-                  {count.toLocaleString('en-US')} / 5,000 characters
+                <span id="request-count" className={input.requestCount >= REQUEST_LIMIT ? 'at-limit' : ''}>
+                  {t('{count} / {limit} characters', { count: input.requestCount, limit: REQUEST_LIMIT })}
+                  {!!input.payload.request && input.requestCount > REQUEST_LIMIT && ` · ${t('Request is too long')}`}
                 </span>
               </div>
             </div>
-            {error && <p className="error-message" role="alert">{error}</p>}
+            <SourceIntake sources={sources} counts={input.sourceCounts} total={input.total} reading={reading}
+              disabled={busy} errors={sourceErrors} paste={paste} onPaste={setPaste} onRead={files => void readFiles(files)}
+              onAdd={source => { addSources([source]); setPaste(''); }}
+              onRename={(id, name) => {
+                setSources(current => current.map(source => source.id === id ? { ...source, name } : source)); setError('');
+              }}
+              onRemove={id => { setSources(current => current.filter(source => source.id !== id)); setError(''); }} />
+            {!!paste.trim() && <p className="form-note">{t("Add the pasted source or cancel it before analyzing.")}</p>}
+            {error && <p className="error-message" role="alert">{t(error)}</p>}
             <div className="form-actions">
-              <button className="primary-button" type="submit" disabled={!request.trim() || busy}>
-                {operation === 'analyze' ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze'} <span aria-hidden="true">→</span>
+              <button className="primary-button" type="submit" aria-describedby="combined-count" disabled={!canAnalyze || busy}>
+                {t(operation === 'analyze' ? 'Analyzing…' : error ? 'Retry analysis' : 'Analyze')} <span aria-hidden="true">→</span>
               </button>
             </div>
-            {result && <button type="button" className="back-button resume-button"
-              onClick={() => navigate('brief')}>Return to current brief →</button>}
-            {operation === 'analyze' && <p className="form-note" role="status">Analyzing your request. This may take a moment.</p>}
+            {result && <button type="button" className="back-button resume-button" disabled={reading}
+              onClick={() => navigate('brief')}>{t('Return to current brief')} →</button>}
+            {operation === 'analyze' && <p className="form-note" role="status">{t("Analyzing your request. This may take a moment.")}</p>}
           </form>
         </main>
       )}</>}

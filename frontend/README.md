@@ -19,9 +19,11 @@ Open `http://localhost:5173` (the backend allows this origin by default). To che
 
 ## Using BriefReady
 
-You can type a request of up to 5,000 characters before signing in. Analyze asks you to sign in first. Choose or create a project to continue with the text you entered.
+Type a request of up to 5,000 characters, add up to five sources, or do both. Use **Upload files** for PDFs with selectable text, .docx, .eml, or .txt, or use **Paste text**. Files are read in the browser, and email attachments are ignored. The app keeps drafts in memory while you sign in and choose a project.
 
-Select a point to highlight its exact evidence in the original request or the corresponding client reply. Missing points have no evidence quote.
+Select a point to highlight its exact evidence in the original request, source, or client reply. The Brief view has a source switcher when the brief contains additional sources. Select a referenced contradiction quote to jump to its evidence. Missing points have no evidence quote.
+
+Use the globe in the header to switch the interface between English, Hindi, and Marathi. A new analysis uses the selected language. Existing briefs and later replies keep the saved brief language, and source text and quotes stay as supplied.
 
 Add a client reply and select Update brief to send the current brief and reply to the backend. The displayed changes, questions and checklist refresh while preserving applicable manual edits.
 
@@ -33,6 +35,6 @@ Version history opens saved briefs for reading. Restore this version makes the s
 
 ## Try projects before the backend is ready
 
-Set `VITE_USE_SAMPLE_PROJECTS=true` in `.env` and restart the development server. Sign in with `baker@example.test` and the sample password `sample-bakery` for the bakery project, or sign up using made-up details for an empty account. Sample accounts and projects live in this tab's memory and reset on refresh. Analyze and Update brief still use FastAPI. Set the flag back to `false` and restart to use real accounts and projects. Production builds always use the real services.
+Set `VITE_USE_SAMPLE_PROJECTS=true` in `.env` and restart the development server. Sign in with `baker@example.test` and the sample password `sample-bakery` for the bakery project, or sign up using made-up details for an empty account. Sample accounts and projects live in this tab's memory and reset on refresh. Analyzing with sources shows a single **Uploaded file** example adapted from the [contract example](../contract/sample-multisource.json). Request-only analysis and Update brief use FastAPI. Set the flag back to `false` and restart to use real accounts and projects. Production builds always use the real services.
 
 Analysis calls are in `src/api.ts`, project and version calls are in `src/projects.ts`, and Supabase session access is in `src/auth.ts`.
